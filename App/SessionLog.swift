@@ -61,7 +61,9 @@ final class SessionLog: ObservableObject {
         let n = pointer.samples; p.append("motion \((n - lastSamples) / 5)/s"); lastSamples = n
         p.append("sel \(tracker.selected.map { Self.describe($0, tracker) } ?? "none")\(tracker.isLocked ? " LOCKED" : "")")
         p.append(String(format: "cal %.2f°", tracker.headingCorrection))
-        if let c = tracker.calibrationAim { p.append(String(format: "CALIBRATING %@ %.0f%%", c.target ?? "no target", c.progress * 100)) }
+        if let c = tracker.calibrationAim {
+            p.append(String(format: "CALIBRATING %@ %.0f%% · edge alt %.1f az %.1f", c.target ?? "no target", c.progress * 100, c.edgeAlt, c.edgeAz))
+        }
         p.append("overlay \(tracker.sky.count) stars \(tracker.bodies.map(\.body.rawValue).joined(separator: "+"))")
         if !sim.isOn { p.append("cam \(camera.liveExposure)") } else { p.append("SIM") }
         p.append(cpu())

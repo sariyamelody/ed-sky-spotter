@@ -80,9 +80,25 @@ public final class TargetTracker: ObservableObject {
     @Published public private(set) var headingCorrection: Double = 0
     /// One line about the last calibration, for the screen and the session log.
     @Published public private(set) var calibrationNote: String?
-    /// While calibrating: the bright object nearest to where the phone's top edge points, and how far through
-    /// the hold-still countdown you are (0…1). nil when not calibrating.
-    @Published public private(set) var calibrationAim: (target: String?, progress: Double)?
+    /// A bright object you could calibrate on, where it is in the sky right now.
+    public struct SkyBeacon: Equatable {
+        public let name: String
+        public let mag: Double
+        public let alt: Double, az: Double
+    }
+    /// What the calibration screen shows while you aim.
+    public struct CalibrationAim: Equatable {
+        /// The object the edge is within `Calibration.searchRadius` of, which the hold will calibrate on.
+        public let target: String?
+        /// How far through the hold-still countdown you are (0…1).
+        public let progress: Double
+        /// Where the top edge points (with the current correction).
+        public let edgeAlt: Double, edgeAz: Double
+        /// Bright objects above the horizon, brightest first.
+        public let beacons: [SkyBeacon]
+    }
+    /// nil when not calibrating.
+    @Published public private(set) var calibrationAim: CalibrationAim?
     /// How long the phone must stay still before a calibration is taken, and how still (degrees).
     public var calibrationHold: TimeInterval = 1.5
     public var calibrationSteadiness: Double = 0.35
@@ -244,15 +260,22 @@ public final class TargetTracker: ObservableObject {
 
     /// Start a compass calibration: point the phone's top edge at a bright star or planet (sighting along the
     /// edge with your eye, so the camera never needs to see it) and hold still. It finishes on its own.
-    public func startCalibration() { calibrationSamples = []; calibrationAim = (nil, 0) }
+    public func startCalibration() {
+        calibrationSamples = []
+        calibrationAim = CalibrationAim(target: nil, progress: 0, edgeAlt: 0, edgeAz: 0, beacons: [])
+        if let r = rawAttitude { update(rotation: r.rotation, latitude: r.lat, longitude: r.lon, date: r.date) }
+    }
     public func cancelCalibration() { calibrationSamples = []; calibrationAim = nil }
 
     /// Objects bright enough to sight by eye: the Moon, planets and stars of magnitude 1.5 or brighter.
-    private func calibrationTarget(near dir: Vec3) -> (name: String, direction: Vec3)? {
-        var all: [(name: String, direction: Vec3)] = (catalog?.stars ?? []).filter { $0.mag <= 1.5 }.map { ($0.displayName, $0.direction) }
-        all += (bodyCache?.dirs ?? []).filter { $0.0 != .sun }.map { ($0.0.rawValue, $0.1) }
-        return all.filter { $0.direction.angle(to: dir) < Calibration.searchRadius }.min { $0.direction.angle(to: dir) < $1.direction.angle(to: dir) }
+    private func brightObjects() -> [(name: String, mag: Double, direction: Vec3)] {
+        // Every star this bright has a proper name; the unnamed ones are duplicate catalog entries.
+        let stars = (catalog?.stars ?? []).filter { $0.mag <= 1.5 && $0.proper != nil }
+        return stars.map { (name: $0.displayName, mag: $0.mag, direction: $0.direction) }
+            + (bodyCache?.dirs ?? []).filter { $0.0 != .sun }.map { (name: $0.0.rawValue, mag: Self.bodyMagnitude[$0.0] ?? 0, direction: $0.1) }
     }
+    /// Rough typical brightness, only for sorting and dot size.
+    private static let bodyMagnitude: [SolarSystem.Body: Double] = [.moon: -10, .venus: -4, .jupiter: -2.5, .mars: 0, .mercury: 0, .saturn: 0.7]
 
     private func calibrationSample(raw: [Double], latitude: Double, longitude: Double, date: Date) {
         if bodyCache == nil { bodyCache = (date, SolarSystem.Body.allCases.map { ($0, SolarSystem.direction(of: $0, date: date, latitude: latitude, longitude: longitude)) }) }
@@ -264,9 +287,21 @@ public final class TargetTracker: ObservableObject {
         let held = run.last.map { date.timeIntervalSince($0.date) } ?? 0
         // Pick the target with the current correction, so an already-calibrated compass picks better.
         let corrected = Calibration.multiply(raw, Calibration.heading(headingCorrection))
-        let target = calibrationTarget(near: Self.j2000(edgeOf: corrected, latitude: latitude, longitude: longitude, date: date))
+        let edgeNow = Self.altAz(Vec3(corrected[3], corrected[4], corrected[5]))
+        let edgeDir = Self.j2000(edgeOf: corrected, latitude: latitude, longitude: longitude, date: date)
+        let jdNow = Astro.julianDate(date), lstNow = Astro.lst(date: date, longitude: longitude)
+        let objects = brightObjects()
+        let beacons = objects.compactMap { o -> SkyBeacon? in
+            let eq = Astro.raDec(of: Astro.precessFromJ2000(o.direction, jd: jdNow))
+            let h = Astro.equatorialToHorizontal(ra: eq.ra, dec: eq.dec, lat: latitude, lst: lstNow)
+            return h.alt > 5 ? SkyBeacon(name: o.name, mag: o.mag, alt: h.alt, az: h.az) : nil
+        }.sorted { $0.mag < $1.mag }
+        let target = objects.filter { $0.direction.angle(to: edgeDir) < Calibration.searchRadius && beacons.map(\.name).contains($0.name) }
+            .min { $0.direction.angle(to: edgeDir) < $1.direction.angle(to: edgeDir) }
         guard held >= calibrationHold, let target else {
-            calibrationAim = (target?.name, target == nil ? 0 : min(held / calibrationHold, 0.99)); return
+            calibrationAim = CalibrationAim(target: target?.name, progress: target == nil ? 0 : min(held / calibrationHold, 0.99),
+                                            edgeAlt: edgeNow.alt, edgeAz: edgeNow.az, beacons: beacons)
+            return
         }
         var mean = Vec3(0, 0, 0)
         for s in run { mean = Vec3(mean.x + s.edge.x, mean.y + s.edge.y, mean.z + s.edge.z) }
