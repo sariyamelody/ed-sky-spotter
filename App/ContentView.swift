@@ -60,6 +60,13 @@ struct ContentView: View {
     }
 }
 
+extension View {
+    /// A 48-point tap area (Apple's minimum is 44) so the button works with gloves or cold fingers.
+    func hitTarget(alignment: Alignment = .center) -> some View {
+        imageScale(.large).frame(minWidth: 48, minHeight: 48, alignment: alignment).contentShape(Rectangle())
+    }
+}
+
 struct Reticle: View {
     let diameter: Double
     let locked: Bool
@@ -127,11 +134,17 @@ struct TopBar: View {
             HStack {
                 Text("ED Sky Spotter").font(.headline)
                 Spacer()
-                Button { sim.isOn.toggle() } label: { Image(systemName: sim.isOn ? "iphone.gen3.radiowaves.left.and.right" : "iphone.gen3") }
-                    .padding(.trailing, 8)
-                Button { tracker.showSky.toggle() } label: { Image(systemName: tracker.showSky ? "sparkles" : "sparkle") }
-                    .padding(.trailing, 8)
-                Button { showDebug.toggle() } label: { Image(systemName: "scope") }
+                Button { sim.isOn.toggle() } label: { Image(systemName: sim.isOn ? "iphone.gen3.radiowaves.left.and.right" : "iphone.gen3").hitTarget() }
+                Menu {
+                    Toggle("Star overlay", isOn: $tracker.showSky)
+                    Picker("Faintest star drawn", selection: $tracker.skyMagnitudeLimit) {
+                        Text("Mag 3 · city sky").tag(3.0)
+                        Text("Mag 4 · suburbs").tag(4.0)
+                        Text("Mag 5 · dark rural sky").tag(5.0)
+                        Text("Mag 6.5 · whole catalog").tag(6.5)
+                    }
+                } label: { Image(systemName: tracker.showSky ? "sparkles" : "sparkle").hitTarget() }
+                Button { showDebug.toggle() } label: { Image(systemName: "scope").hitTarget() }
             }
             if sim.isOn { SimBar() }
             GuideBar()
@@ -150,7 +163,7 @@ struct TopBar: View {
                     .font(.caption.monospaced())
             }
         }
-        .padding(.top, 58).padding(.horizontal, 4)
+        .padding(.top, 50).padding(.horizontal, 4)
         .shadow(radius: 4)
     }
 }
@@ -188,8 +201,8 @@ struct GuideBar: View {
             case .idle: EmptyView()
             }
             if !entering {
-                Button { entering = true; focused = true } label: { Label("Find a system", systemImage: "location.north.line") }
-                    .font(.caption)
+                Button { entering = true; focused = true } label: { Label("Find a system", systemImage: "location.north.line").hitTarget(alignment: .leading) }
+                    .font(.subheadline)
             }
         }
     }
@@ -254,7 +267,9 @@ struct GuideOverlay: View {
     private func label(_ t: String) -> some View { Text(t).font(.system(.caption, design: .monospaced).weight(.bold)) }
 }
 
-/// AR star map: every catalog star in view, cyan if it exists in Elite (so you know it's a valid pick), grey if not.
+/// AR star map of naked-eye stars, cyan if it exists in Elite (so you know it's a valid pick), grey if not.
+/// Open rings, bigger for brighter stars, so the real star stays visible inside its ring: a star sitting off-centre
+/// in its ring shows how far the phone's compass and tilt are off.
 struct SkyOverlay: View {
     @EnvironmentObject var tracker: TargetTracker
     let size: CGSize
@@ -266,10 +281,10 @@ struct SkyOverlay: View {
             for d in tracker.sky {
                 let p = CGPoint(x: sz.width / 2 + d.x * focal, y: sz.height / 2 - d.y * focal)
                 guard p.x > -20, p.x < sz.width + 20, p.y > -20, p.y < sz.height + 20 else { continue }
-                let r = min(max(4.2 - 0.6 * d.star.mag, 1.2), 5)
-                let tint: Color = d.hasSystem ? .cyan : .white.opacity(0.45)
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(tint))
-                if d.hasSystem ? d.star.mag < 4.5 : (d.star.proper != nil && d.star.mag < 3) {
+                let r = min(max(10 - 1.6 * d.star.mag, 2.5), 11)
+                let tint: Color = d.hasSystem ? .cyan : .white.opacity(0.6)
+                ctx.stroke(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(tint), lineWidth: 1.5)
+                if d.star.mag < 3 {
                     ctx.draw(Text(d.star.displayName).font(.caption2).foregroundColor(tint), at: CGPoint(x: p.x + r + 4, y: p.y), anchor: .leading)
                 }
             }

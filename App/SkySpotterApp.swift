@@ -22,7 +22,6 @@ struct SkySpotterApp: App {
                     if ProcessInfo.processInfo.arguments.contains("-simulate") { sim.tonight(); sim.isOn = true }
                     pointer.start()
                     if !ProcessInfo.processInfo.arguments.contains("-simulate") { camera.start() }
-                    if ProcessInfo.processInfo.arguments.contains("-showsky") { tracker.showSky = true }
                     UIApplication.shared.isIdleTimerDisabled = true
                 }
         }

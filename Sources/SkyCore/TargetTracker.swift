@@ -30,11 +30,14 @@ public final class TargetTracker: ObservableObject {
         public var id: Int { star.id }
     }
 
-    /// AR overlay: every catalog star in view. Off by default; costs one pass over the catalog per motion sample.
-    @Published public var showSky = false { didSet { if showSky { refreshSky() } else { sky = [] } } }
+    /// AR overlay: catalog stars in view down to `skyMagnitudeLimit`. On by default because a phone's live preview
+    /// shows few real stars, so the overlay is what you aim with. Costs one pass over the catalog per motion sample.
+    @Published public var showSky = true { didSet { if showSky { refreshSky() } else { sky = [] } } }
     @Published public private(set) var sky: [SkyDot] = []
     /// Half-angle of the cone searched for the overlay; must cover the screen diagonal of a phone camera.
     public var skyRadius: Double = 50
+    /// Faintest star the overlay draws: about what the naked eye sees from a suburban sky.
+    @Published public var skyMagnitudeLimit: Double = 4 { didSet { refreshSky() } }
 
     @Published public private(set) var markers: [Marker] = []
     @Published public private(set) var candidates: [StarMatch] = []
@@ -42,7 +45,7 @@ public final class TargetTracker: ObservableObject {
     /// The star's Elite system per the offline map (or after a live check); nil = no Elite system known.
     @Published public private(set) var system: EDSystemRef?
     @Published public private(set) var details: Details = .notRequested
-    @Published public private(set) var isLocked = false
+    @Published public private(set) var isLocked = false { didSet { refreshMarkers() } }
     @Published public private(set) var aim: (alt: Double, az: Double, ra: Double, dec: Double)?
     @Published public var catalogError: String?
     @Published public private(set) var guideTarget: GuideTarget?
@@ -77,7 +80,8 @@ public final class TargetTracker: ObservableObject {
         if !isLocked {
             let p = Pointing.j2000Direction(rotation: rotation, latitude: latitude, longitude: longitude, date: date)
             aim = (p.alt, p.az, p.ra, p.dec)
-            let matches = catalog.nearest(to: p.dir, within: matchRadius)
+            // With the overlay on, only stars it draws can be picked, so nothing unseen gets highlighted.
+            let matches = catalog.nearest(to: p.dir, within: matchRadius, maxMagnitude: showSky ? skyMagnitudeLimit : .infinity)
             candidates = matches
             if let top = matches.first?.star { if top.id != selected?.id { select(top) } }
             else if selected != nil { selected = nil; system = nil; details = .notRequested; task?.cancel() }
@@ -93,7 +97,8 @@ public final class TargetTracker: ObservableObject {
         guard let catalog, let a = attitude else { return [] }
         let p = Pointing.j2000Direction(rotation: a.rotation, latitude: a.lat, longitude: a.lon, date: a.date)
         return catalog.stars(within: skyRadius, of: p.dir).compactMap { star in
-            Pointing.tangentOffset(of: star.direction, rotation: a.rotation, latitude: a.lat, longitude: a.lon, date: a.date)
+            guard star.mag <= skyMagnitudeLimit else { return nil }
+            return Pointing.tangentOffset(of: star.direction, rotation: a.rotation, latitude: a.lat, longitude: a.lon, date: a.date)
                 .map { SkyDot(star: star, x: $0.x, y: $0.y, hasSystem: map.system(for: star) != nil) }
         }
     }
@@ -144,7 +149,8 @@ public final class TargetTracker: ObservableObject {
 
     private func refreshMarkers() {
         guard let a = attitude else { markers = []; return }
-        var stars = candidates.map(\.star)
+        // Locked means focused on one star: its neighbours lose their rings.
+        var stars = isLocked ? [] : candidates.map(\.star)
         if let s = selected, !stars.contains(where: { $0.id == s.id }) { stars.append(s) }
         markers = stars.compactMap { star in
             Pointing.tangentOffset(of: star.direction, rotation: a.rotation, latitude: a.lat, longitude: a.lon, date: a.date)

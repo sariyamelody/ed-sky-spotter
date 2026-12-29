@@ -74,19 +74,41 @@ import Foundation
         eq(t.selected?.proper, "Sirius")
     }
 
-    @Test @MainActor func skyOverlayIsOffByDefaultAndPutsAimedStarAtCentre() {
+    @Test @MainActor func reticleMarksOnlyDrawnStarsAndOnlyTheLockedOne() {
+        let t = TargetTracker(catalog: Self.catalog, map: .empty, client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: "[]"), limiter: nil), store: MemoryDetailsStore())
+        let alcyone = Self.catalog.stars.first { $0.proper == "Alcyone" }!   // the Pleiades: many faint stars in the reticle
+        let (rot, when) = EDSMAndTrackerTests.aim(at: alcyone, lat: Self.lat, lon: Self.lon)
+        t.skyMagnitudeLimit = 6.5
+        t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
+        let all = t.markers.count
+        t.skyMagnitudeLimit = 4
+        t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
+        isTrue(t.markers.count < all, "\(t.markers.count) of \(all)")
+        isTrue(t.markers.allSatisfy { $0.star.mag <= 4 } && t.candidates.allSatisfy { $0.star.mag <= 4 })
+        isTrue(t.markers.count > 1, "need neighbours for the lock check")
+        t.toggleLock()
+        eq(t.markers.map(\.star.id), [t.selected!.id])
+        t.toggleLock()
+        isTrue(t.markers.count > 1)
+    }
+
+    @Test @MainActor func skyOverlayShowsNakedEyeStarsByDefaultWithAimedStarAtCentre() {
         let ref = EDSystemRef(name: "Sirius", id: 1, x: 6.25, y: -1.28125, z: -5.75)
         let t = TargetTracker(catalog: Self.catalog, map: EDSystemMap(generated: "t", systems: [String(Self.sirius.id): ref]),
                               client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: "[]"), limiter: nil), store: MemoryDetailsStore())
         let (rot, when) = EDSMAndTrackerTests.aim(at: Self.sirius, lat: Self.lat, lon: Self.lon)
         t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
-        isTrue(t.sky.isEmpty)
-        t.showSky = true
-        t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
         isTrue(t.sky.count > 20, "only \(t.sky.count) stars")
+        // The cone holds hundreds of fainter catalog stars; none of them may be drawn.
+        isTrue(Self.catalog.stars(within: t.skyRadius, of: Self.sirius.direction).count > 2 * t.sky.count)
+        isTrue(t.sky.allSatisfy { $0.star.mag <= 4 })
         let s = t.sky.first { $0.star.id == Self.sirius.id }!
         eq(s.x, 0, accuracy: 0.01); eq(s.y, 0, accuracy: 0.01); isTrue(s.hasSystem)
         isTrue(t.sky.contains { !$0.hasSystem })
+        // Raising the limit redraws at once, without waiting for the next motion sample.
+        let bright = t.sky.count
+        t.skyMagnitudeLimit = 6.5
+        isTrue(t.sky.count > 2 * bright, "\(t.sky.count) vs \(bright)")
         t.showSky = false
         isTrue(t.sky.isEmpty)
     }
