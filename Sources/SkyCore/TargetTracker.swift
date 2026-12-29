@@ -73,6 +73,20 @@ public final class TargetTracker: ObservableObject {
     private var task: Task<Void, Never>?
     private var guideToken = 0
     private var attitude: (rotation: [Double], lat: Double, lon: Double, date: Date)?
+    /// The last sensor attitude before calibration, so a new calibration can be applied straight away.
+    private var rawAttitude: (rotation: [Double], lat: Double, lon: Double, date: Date)?
+    /// Degrees the compass reads east of true; subtracted from every heading. The compass is the weak sensor
+    /// (tilt comes from gravity and is accurate), and a heading error stays the same whichever way you point.
+    @Published public private(set) var headingCorrection: Double = 0
+    /// One line about the last calibration, for the screen and the session log.
+    @Published public private(set) var calibrationNote: String?
+    /// While calibrating: the bright object nearest to where the phone's top edge points, and how far through
+    /// the hold-still countdown you are (0…1). nil when not calibrating.
+    @Published public private(set) var calibrationAim: (target: String?, progress: Double)?
+    /// How long the phone must stay still before a calibration is taken, and how still (degrees).
+    public var calibrationHold: TimeInterval = 1.5
+    public var calibrationSteadiness: Double = 0.35
+    private var calibrationSamples: [(date: Date, edge: Vec3)] = []
     private var bodyCache: (date: Date, dirs: [(SolarSystem.Body, Vec3)])?
 
     public init(catalog: StarCatalog? = nil, map: EDSystemMap = .loadBundled(), client: EDSMClient = EDSMClient(),
@@ -88,6 +102,9 @@ public final class TargetTracker: ObservableObject {
     /// Feed every motion sample. Purely local: no network.
     public func update(rotation: [Double], latitude: Double, longitude: Double, date: Date = Date()) {
         guard let catalog else { return }
+        rawAttitude = (rotation, latitude, longitude, date)
+        if calibrationAim != nil { calibrationSample(raw: rotation, latitude: latitude, longitude: longitude, date: date) }
+        let rotation = Calibration.multiply(rotation, Calibration.heading(headingCorrection))
         attitude = (rotation, latitude, longitude, date)
         if !isLocked {
             let p = Pointing.j2000Direction(rotation: rotation, latitude: latitude, longitude: longitude, date: date)
@@ -223,6 +240,66 @@ public final class TargetTracker: ObservableObject {
                 details = .failed(error.localizedDescription)
             }
         }
+    }
+
+    /// Start a compass calibration: point the phone's top edge at a bright star or planet (sighting along the
+    /// edge with your eye, so the camera never needs to see it) and hold still. It finishes on its own.
+    public func startCalibration() { calibrationSamples = []; calibrationAim = (nil, 0) }
+    public func cancelCalibration() { calibrationSamples = []; calibrationAim = nil }
+
+    /// Objects bright enough to sight by eye: the Moon, planets and stars of magnitude 1.5 or brighter.
+    private func calibrationTarget(near dir: Vec3) -> (name: String, direction: Vec3)? {
+        var all: [(name: String, direction: Vec3)] = (catalog?.stars ?? []).filter { $0.mag <= 1.5 }.map { ($0.displayName, $0.direction) }
+        all += (bodyCache?.dirs ?? []).filter { $0.0 != .sun }.map { ($0.0.rawValue, $0.1) }
+        return all.filter { $0.direction.angle(to: dir) < Calibration.searchRadius }.min { $0.direction.angle(to: dir) < $1.direction.angle(to: dir) }
+    }
+
+    private func calibrationSample(raw: [Double], latitude: Double, longitude: Double, date: Date) {
+        if bodyCache == nil { bodyCache = (date, SolarSystem.Body.allCases.map { ($0, SolarSystem.direction(of: $0, date: date, latitude: latitude, longitude: longitude)) }) }
+        let edge = Vec3(raw[3], raw[4], raw[5])   // the device's +Y (top edge) in north/west/up
+        calibrationSamples.append((date, edge))
+        calibrationSamples.removeAll { date.timeIntervalSince($0.date) > calibrationHold + 0.5 }
+        // The steady run: samples, newest first, that stay within `calibrationSteadiness` of the newest one.
+        let run = calibrationSamples.reversed().prefix { $0.edge.angle(to: edge) < calibrationSteadiness }
+        let held = run.last.map { date.timeIntervalSince($0.date) } ?? 0
+        // Pick the target with the current correction, so an already-calibrated compass picks better.
+        let corrected = Calibration.multiply(raw, Calibration.heading(headingCorrection))
+        let target = calibrationTarget(near: Self.j2000(edgeOf: corrected, latitude: latitude, longitude: longitude, date: date))
+        guard held >= calibrationHold, let target else {
+            calibrationAim = (target?.name, target == nil ? 0 : min(held / calibrationHold, 0.99)); return
+        }
+        var mean = Vec3(0, 0, 0)
+        for s in run { mean = Vec3(mean.x + s.edge.x, mean.y + s.edge.y, mean.z + s.edge.z) }
+        let measured = Self.altAz(mean)
+        let jd = Astro.julianDate(date)
+        let eq = Astro.raDec(of: Astro.precessFromJ2000(target.direction, jd: jd))
+        let truth = Astro.equatorialToHorizontal(ra: eq.ra, dec: eq.dec, lat: latitude, lst: Astro.lst(date: date, longitude: longitude))
+        var d = (measured.az - truth.az).truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 } else if d < -180 { d += 360 }
+        headingCorrection = d
+        calibrationAim = nil; calibrationSamples = []
+        let tilt = measured.alt - truth.alt
+        calibrationNote = String(format: "Calibrated on %@: compass was %.1f° %@ of true · tilt %.1f° %@", target.name, abs(d), d >= 0 ? "east" : "west",
+                                 abs(tilt), abs(tilt) < 1 ? "(good)" : "(sighting or tilt off; try again)")
+        if let r = rawAttitude { update(rotation: r.rotation, latitude: r.lat, longitude: r.lon, date: r.date) }
+    }
+
+    /// Restore a saved correction (0 clears it).
+    public func setHeadingCorrection(_ degrees: Double) {
+        headingCorrection = degrees
+        calibrationNote = degrees == 0 ? "Calibration reset" : String(format: "Using saved compass correction %.1f°", degrees)
+        if let r = rawAttitude { update(rotation: r.rotation, latitude: r.lat, longitude: r.lon, date: r.date) }
+    }
+
+    private static func altAz(_ v: Vec3) -> (alt: Double, az: Double) {
+        let n = v.dot(v).squareRoot()
+        return (asin(max(-1, min(1, v.z / n))) * 180 / .pi, wrap360(atan2(-v.y, v.x) * 180 / .pi))
+    }
+
+    private static func j2000(edgeOf m: [Double], latitude: Double, longitude: Double, date: Date) -> Vec3 {
+        let h = altAz(Vec3(m[3], m[4], m[5]))
+        let eq = Astro.horizontalToEquatorial(alt: h.alt, az: h.az, lat: latitude, lst: Astro.lst(date: date, longitude: longitude))
+        return Astro.precessToJ2000(Astro.unit(raDeg: eq.ra, decDeg: eq.dec), jd: Astro.julianDate(date))
     }
 
     /// Freeze the current target so you can lower the phone and read/tap through to Inara.

@@ -30,6 +30,11 @@ max ISO, focus at infinity; switch it off in daylight). A real star sitting off-
 The Sun, Moon and planets (Mercury to Saturn) are drawn as filled discs in their traditional colours. When a locked star
 leaves the screen, orange carets on the edge point back to it.
 
+**Calibrate compass** (sparkles menu): point the phone's top edge at a bright star, planet or the Moon, sighting along
+the edge by eye, and hold still. After 1.5 s steady it buzzes and corrects the compass heading (the weak sensor; tilt
+comes from gravity). The camera never has to see the star and nothing is tapped while aiming. The target is the
+brightest-class object (Moon, planets, stars mag ≤ 1.5) nearest where the edge points, within 8°. The correction is
+saved and logged with a tilt check; "Reset calibration" clears it.
 
 Each run writes a log to the app's `Documents/logs` (events plus a status line every 5 s: pointing, compass calibration,
 real camera exposure, CPU, temperature). Pull it with

@@ -17,6 +17,7 @@ struct SkySpotterApp: App {
                 .environmentObject(camera)
                 .environmentObject(sim)
                 .preferredColorScheme(.dark)
+                .onReceive(tracker.$headingCorrection.dropFirst()) { UserDefaults.standard.set($0, forKey: "headingCorrection") }
                 .onAppear {
                     pointer.attach(tracker)
                     sim.attach(tracker: tracker, pointer: pointer)
@@ -30,6 +31,8 @@ struct SkySpotterApp: App {
                     pointer.start()
                     if !ProcessInfo.processInfo.arguments.contains("-simulate") { camera.start() }
                     log.start(tracker: tracker, pointer: pointer, camera: camera, sim: sim)
+                    let saved = UserDefaults.standard.double(forKey: "headingCorrection")
+                    if saved != 0 { tracker.setHeadingCorrection(saved) }
                     UIApplication.shared.isIdleTimerDisabled = true
                 }
         }

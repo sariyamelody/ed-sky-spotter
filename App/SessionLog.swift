@@ -36,6 +36,7 @@ final class SessionLog: ObservableObject {
         on(tracker.$details) { "DETAILS \(Self.describe(tracker.details))" }
         on(tracker.$guideStatus) { "GUIDE \(tracker.guideStatus) \(tracker.guideTarget?.name ?? "")" }
         on(tracker.$showSky) { "OVERLAY \(tracker.showSky ? "on" : "off")" }
+        on(tracker.$calibrationNote) { tracker.calibrationNote.map { String(format: "CALIBRATE %@ · heading correction %.2f°", $0, tracker.headingCorrection) } }
         on(tracker.$skyMagnitudeLimit) { "MAG LIMIT \(tracker.skyMagnitudeLimit)" }
         on(camera.$nightMode) { "NIGHT MODE \(camera.nightMode ? "on" : "off") · \(camera.exposureNote)" }
         on(camera.$exposureNote) { "CAMERA asked \(camera.exposureNote) · got \(camera.liveExposure) · format \(camera.formatLimits)" }
@@ -59,6 +60,8 @@ final class SessionLog: ObservableObject {
         p.append(String(format: "compass %@ heading %.1f", pointer.compassAccuracy, pointer.heading))
         let n = pointer.samples; p.append("motion \((n - lastSamples) / 5)/s"); lastSamples = n
         p.append("sel \(tracker.selected.map { Self.describe($0, tracker) } ?? "none")\(tracker.isLocked ? " LOCKED" : "")")
+        p.append(String(format: "cal %.2f°", tracker.headingCorrection))
+        if let c = tracker.calibrationAim { p.append(String(format: "CALIBRATING %@ %.0f%%", c.target ?? "no target", c.progress * 100)) }
         p.append("overlay \(tracker.sky.count) stars \(tracker.bodies.map(\.body.rawValue).joined(separator: "+"))")
         if !sim.isOn { p.append("cam \(camera.liveExposure)") } else { p.append("SIM") }
         p.append(cpu())

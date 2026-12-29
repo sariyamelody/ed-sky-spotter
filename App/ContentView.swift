@@ -40,6 +40,8 @@ struct ContentView: View {
                     TargetPanel()
                 }
                 .padding(.horizontal, 12)
+
+                if tracker.calibrationAim != nil { CalibrationCard() }
             }
             .contentShape(Rectangle())
             .onTapGesture { tracker.toggleLock() }   // tap anywhere on the sky to freeze/unfreeze
@@ -131,6 +133,7 @@ struct TopBar: View {
     @EnvironmentObject var camera: CameraModel
     @Binding var showDebug: Bool
     @Binding var showStats: Bool
+    @State private var shownNote: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -149,10 +152,22 @@ struct TopBar: View {
                         Text("Mag 5 · dark rural sky").tag(5.0)
                         Text("Mag 6.5 · whole catalog").tag(6.5)
                     }
+                    Section {
+                        Button { tracker.startCalibration() } label: { Label("Calibrate compass…", systemImage: "location.north.line") }
+                        if tracker.headingCorrection != 0 {
+                            Button(role: .destructive) { tracker.setHeadingCorrection(0) } label: {
+                                Label(String(format: "Reset calibration (%.1f°)", tracker.headingCorrection), systemImage: "arrow.counterclockwise")
+                            }
+                        }
+                    }
                 } label: { Image(systemName: tracker.showSky ? "sparkles" : "sparkle").hitTarget() }
                 Button { showDebug.toggle() } label: { Image(systemName: "scope").hitTarget() }
             }
             if sim.isOn { SimBar() }
+            if let note = shownNote {
+                Text(note).font(.caption.weight(.semibold)).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+            }
             GuideBar()
             if let p = (sim.isOn ? nil : pointer.problem) ?? tracker.catalogError {
                 Text(p).font(.caption).padding(8).frame(maxWidth: .infinity, alignment: .leading)
@@ -174,6 +189,10 @@ struct TopBar: View {
         }
         .padding(.top, 50).padding(.horizontal, 4)
         .shadow(radius: 4)
+        .onReceive(tracker.$calibrationNote.dropFirst()) { note in   // show each calibration result for a while
+            shownNote = note
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { if shownNote == note { shownNote = nil } }
+        }
     }
 }
 
@@ -325,6 +344,45 @@ extension SolarSystem.Body {
         case .mars: Color(red: 1, green: 0.25, blue: 0.2)
         case .jupiter: Color(red: 0.3, green: 0.45, blue: 1)
         case .saturn: Color(red: 0.55, green: 0.45, blue: 0.95)
+        }
+    }
+}
+
+/// Full-screen instructions while calibrating. You aim by eye along the phone's top edge, so nothing on screen has
+/// to be watched or tapped: ticks while you hold still, a success buzz when it's done.
+struct CalibrationCard: View {
+    @EnvironmentObject var tracker: TargetTracker
+    @State private var ticks = 0
+
+    var body: some View {
+        let aim = tracker.calibrationAim
+        VStack(spacing: 18) {
+            Image(systemName: "iphone.gen3").font(.system(size: 54)).rotationEffect(.degrees(-20))
+                .overlay(alignment: .top) { Image(systemName: "arrow.up").font(.title).offset(y: -44) }
+                .padding(.top, 40)
+            Text("Calibrate compass").font(.title2.weight(.bold))
+            Text("Point the phone's **top edge** at a bright star, planet or the Moon, like aiming a pencil. Sight along the edge with one eye. Hold still until it buzzes.")
+                .multilineTextAlignment(.center).font(.body)
+            ProgressView(value: aim?.progress ?? 0).tint(.green).frame(maxWidth: 240)
+            Text(aim?.target.map { "Aiming at \($0)" } ?? "No bright star where the top edge points yet")
+                .font(.headline).foregroundStyle(aim?.target == nil ? .secondary : .primary)
+            Text("Use something above the rooftops: the brightest stars, Jupiter or the Moon.")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button(role: .cancel) { tracker.cancelCalibration() } label: { Text("Cancel").frame(maxWidth: .infinity).frame(minHeight: 44) }
+                .buttonStyle(.bordered).controlSize(.large).padding(.top, 8)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black.opacity(0.85))
+        .contentShape(Rectangle()).onTapGesture {}   // taps here don't lock a star behind the card
+        .onReceive(tracker.$calibrationAim) { a in
+            // A light tick at each third of the hold, so you know it's counting without looking.
+            let n = Int(((a?.progress ?? 0) * 3).rounded(.down))
+            if n > ticks { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+            ticks = n
+        }
+        .onDisappear {
+            if tracker.calibrationNote?.hasPrefix("Calibrated") == true { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         }
     }
 }
