@@ -134,6 +134,7 @@ struct TopBar: View {
     @Binding var showDebug: Bool
     @Binding var showStats: Bool
     @State private var shownNote: String?
+    @State private var showSnapshot = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -153,7 +154,9 @@ struct TopBar: View {
                         Text("Mag 6.5 · whole catalog").tag(6.5)
                     }
                     Section {
-                        Button { tracker.startCalibration() } label: { Label("Calibrate compass…", systemImage: "location.north.line") }
+                        Button { showSnapshot = true } label: { Label("Calibrate from snapshot…", systemImage: "camera.viewfinder") }
+                            .disabled(sim.isOn || camera.denied)
+                        Button { tracker.startCalibration() } label: { Label("Calibrate by sighting…", systemImage: "location.north.line") }
                         if tracker.headingCorrection != 0 {
                             Button(role: .destructive) { tracker.setHeadingCorrection(0) } label: {
                                 Label(String(format: "Reset calibration (%.1f°)", tracker.headingCorrection), systemImage: "arrow.counterclockwise")
@@ -189,6 +192,7 @@ struct TopBar: View {
         }
         .padding(.top, 50).padding(.horizontal, 4)
         .shadow(radius: 4)
+        .fullScreenCover(isPresented: $showSnapshot) { SnapshotCalibrationView().environmentObject(tracker).environmentObject(camera) }
         .onReceive(tracker.$calibrationNote.dropFirst()) { note in   // show each calibration result for a while
             shownNote = note
             DispatchQueue.main.asyncAfter(deadline: .now() + 10) { if shownNote == note { shownNote = nil } }

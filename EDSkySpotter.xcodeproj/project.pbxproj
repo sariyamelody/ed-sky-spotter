@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0886F22C596F96730BC1C326 /* SkySpotterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DBDD3D2DF4592601880A4A8 /* SkySpotterApp.swift */; };
+		2E83EABC1D893C4858C1274B /* SnapshotCalibration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 139BF1866F5B425117463C91 /* SnapshotCalibration.swift */; };
 		332C2B3A167DA8FC2B2D9FB4 /* SimulatedSky.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D2114A14BA5DC1E0E68436D /* SimulatedSky.swift */; };
 		47A0C26F6968A8754C9D000F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF341FCFD24530559E819836 /* ContentView.swift */; };
 		89B741130AC752B5869A9D3D /* SessionLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F660293CD7C394BD8124AC3A /* SessionLog.swift */; };
@@ -18,6 +19,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		139BF1866F5B425117463C91 /* SnapshotCalibration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotCalibration.swift; sourceTree = "<group>"; };
 		1D2114A14BA5DC1E0E68436D /* SimulatedSky.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedSky.swift; sourceTree = "<group>"; };
 		3DB7D0407FBB8F2EC9022049 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		5D2A03A74942E9A802E2DCDA /* SkyPointer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyPointer.swift; sourceTree = "<group>"; };
@@ -60,6 +62,7 @@
 				1D2114A14BA5DC1E0E68436D /* SimulatedSky.swift */,
 				5D2A03A74942E9A802E2DCDA /* SkyPointer.swift */,
 				8DBDD3D2DF4592601880A4A8 /* SkySpotterApp.swift */,
+				139BF1866F5B425117463C91 /* SnapshotCalibration.swift */,
 				8B1488F6AA0771FDFB41CBB6 /* TargetPanel.swift */,
 			);
 			path = App;
@@ -151,6 +154,7 @@
 				332C2B3A167DA8FC2B2D9FB4 /* SimulatedSky.swift in Sources */,
 				C5C03982B5B10841747FBFDB /* SkyPointer.swift in Sources */,
 				0886F22C596F96730BC1C326 /* SkySpotterApp.swift in Sources */,
+				2E83EABC1D893C4858C1274B /* SnapshotCalibration.swift in Sources */,
 				DC9511884762DEB080FAE960 /* TargetPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

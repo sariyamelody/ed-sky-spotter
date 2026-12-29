@@ -30,6 +30,11 @@ max ISO, focus at infinity; switch it off in daylight). A real star sitting off-
 The Sun, Moon and planets (Mercury to Saturn) are drawn as filled discs in their traditional colours. When a locked star
 leaves the screen, orange carets on the edge point back to it.
 
+**Calibrate from snapshot** (sparkles menu, the recommended way): aim the camera at a few bright stars and tap Capture;
+after a 2 s countdown the app freezes a brightened camera frame together with its own sensor reading. Lower the phone,
+then drag, twist and pinch the predicted rings onto the stars in the picture and tap Save. The offset becomes the compass
+correction. It uses the app's own sensors, because Camera-app photos showed a compass about 5° different from the app's.
+
 **Calibrate compass** (sparkles menu): point the phone's top edge at a bright star, planet or the Moon, sighting along
 the edge by eye, and hold still. After 1.5 s steady it buzzes and corrects the compass heading (the weak sensor; tilt
 comes from gravity). The camera never has to see the star and nothing is tapped while aiming. The target is the
