@@ -163,9 +163,9 @@ struct StarHeader: View {
             Spacer()
             Button { tracker.toggleLock() } label: {
                 Label(tracker.isLocked ? "Locked" : "Live", systemImage: tracker.isLocked ? "lock.fill" : "dot.radiowaves.left.and.right")
-                    .font(.caption.weight(.semibold))
-            }.buttonStyle(.bordered).tint(tracker.isLocked ? .orange : .cyan)
-            Button { withAnimation { expanded.toggle() } } label: { Image(systemName: expanded ? "chevron.down" : "chevron.up").padding(6) }
+                    .font(.subheadline.weight(.semibold))
+            }.buttonStyle(.bordered).controlSize(.large).tint(tracker.isLocked ? .orange : .cyan)
+            Button { withAnimation { expanded.toggle() } } label: { Image(systemName: expanded ? "chevron.down" : "chevron.up").hitTarget() }
         }
     }
     private var subtitle: String {
@@ -266,9 +266,9 @@ struct Candidates: View {
             HStack {
                 ForEach(tracker.candidates) { m in
                     Button { tracker.select(m.star) } label: {
-                        Text(m.star.displayName).font(.caption)
+                        Text(m.star.displayName).font(.subheadline)
                     }
-                    .buttonStyle(.bordered).tint(m.star.id == tracker.selected?.id ? .cyan : .gray)
+                    .buttonStyle(.bordered).controlSize(.large).tint(m.star.id == tracker.selected?.id ? .cyan : .gray)
                 }
             }
         }

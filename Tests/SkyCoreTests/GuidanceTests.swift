@@ -74,19 +74,85 @@ import Foundation
         eq(t.selected?.proper, "Sirius")
     }
 
-    @Test @MainActor func skyOverlayIsOffByDefaultAndPutsAimedStarAtCentre() {
+    @Test @MainActor func reticleMarksOnlyDrawnStarsAndOnlyTheLockedOne() {
+        let t = TargetTracker(catalog: Self.catalog, map: .empty, client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: "[]"), limiter: nil), store: MemoryDetailsStore())
+        let alcyone = Self.catalog.stars.first { $0.proper == "Alcyone" }!   // the Pleiades: many faint stars in the reticle
+        let (rot, when) = EDSMAndTrackerTests.aim(at: alcyone, lat: Self.lat, lon: Self.lon)
+        t.skyMagnitudeLimit = 6.5
+        t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
+        let all = t.markers.count
+        t.skyMagnitudeLimit = 4
+        t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
+        isTrue(t.markers.count < all, "\(t.markers.count) of \(all)")
+        isTrue(t.markers.allSatisfy { $0.star.mag <= 4 } && t.candidates.allSatisfy { $0.star.mag <= 4 })
+        isTrue(t.markers.count > 1, "need neighbours for the lock check")
+        t.toggleLock()
+        eq(t.markers.map(\.star.id), [t.selected!.id])
+        t.toggleLock()
+        isTrue(t.markers.count > 1)
+    }
+
+    @Test @MainActor func holdingTheTopEdgeOnABrightStarCalibratesTheCompass() throws {
+        let t = TargetTracker(catalog: Self.catalog, map: .empty, client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: "[]"), limiter: nil), store: MemoryDetailsStore())
+        func star(_ n: String) -> Star { Self.catalog.stars.first { $0.proper == n }! }
+        func altAz(_ s: Star, _ when: Date) -> (alt: Double, az: Double) {
+            let eq = Astro.raDec(of: Astro.precessFromJ2000(s.direction, jd: Astro.julianDate(when)))
+            return Astro.equatorialToHorizontal(ra: eq.ra, dec: eq.dec, lat: Self.lat, lst: Astro.lst(date: when, longitude: Self.lon))
+        }
+        // A compass reading 2° east of true: what the sensors report for a phone truly in attitude `m`.
+        func sensed(_ m: [Double]) -> [Double] { Calibration.multiply(m, Calibration.heading(-2)) }
+
+        let capella = star("Capella")
+        let (_, when) = EDSMAndTrackerTests.aim(at: capella, lat: Self.lat, lon: Self.lon)
+        let h = altAz(capella, when)
+        // Top edge on Capella means the camera looks 90° below it.
+        let edgeOnCapella = sensed(Pointing.rotation(alt: h.alt - 90, az: h.az))
+        var clock = when
+        func feed(_ m: [Double], _ seconds: Double) {
+            for _ in 0..<Int(seconds * 30) { clock += 1.0 / 30; t.update(rotation: m, latitude: Self.lat, longitude: Self.lon, date: clock) }
+        }
+
+        t.startCalibration()
+        // A shaky hand never completes: alternate between two attitudes 1° apart.
+        let shaky = sensed(Pointing.rotation(alt: h.alt - 90, az: h.az + 1))
+        for i in 0..<90 { feed(i % 2 == 0 ? edgeOnCapella : shaky, 1.0 / 30) }
+        eq(t.headingCorrection, 0)
+        feed(edgeOnCapella, 1.0)
+        eq(t.calibrationAim?.target, "Capella")
+        isTrue((t.calibrationAim?.progress ?? 0) > 0.5, "progress \(t.calibrationAim?.progress ?? -1)")
+        feed(edgeOnCapella, 1.0)
+        isNil(t.calibrationAim)
+        eq(t.headingCorrection, 2, accuracy: 0.01)
+
+        // The camera, aimed at a star elsewhere in the sky at another time, now lands on it.
+        let betelgeuse = star("Betelgeuse")
+        let (rot, later) = EDSMAndTrackerTests.aim(at: betelgeuse, lat: Self.lat, lon: Self.lon)
+        t.update(rotation: sensed(rot), latitude: Self.lat, longitude: Self.lon, date: later)
+        let m = try unwrap(t.markers.first { $0.star.id == betelgeuse.id })
+        eq(m.x, 0, accuracy: 1e-4); eq(m.y, 0, accuracy: 1e-4)
+
+        t.setHeadingCorrection(0)
+        let off = try unwrap(t.markers.first { $0.star.id == betelgeuse.id })
+        isTrue(abs(atan(off.x) * 180 / .pi) > 0.5, "uncorrected compass should push the star sideways")
+    }
+
+    @Test @MainActor func skyOverlayShowsNakedEyeStarsByDefaultWithAimedStarAtCentre() {
         let ref = EDSystemRef(name: "Sirius", id: 1, x: 6.25, y: -1.28125, z: -5.75)
         let t = TargetTracker(catalog: Self.catalog, map: EDSystemMap(generated: "t", systems: [String(Self.sirius.id): ref]),
                               client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: "[]"), limiter: nil), store: MemoryDetailsStore())
         let (rot, when) = EDSMAndTrackerTests.aim(at: Self.sirius, lat: Self.lat, lon: Self.lon)
         t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
-        isTrue(t.sky.isEmpty)
-        t.showSky = true
-        t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
         isTrue(t.sky.count > 20, "only \(t.sky.count) stars")
+        // The cone holds hundreds of fainter catalog stars; none of them may be drawn.
+        isTrue(Self.catalog.stars(within: t.skyRadius, of: Self.sirius.direction).count > 2 * t.sky.count)
+        isTrue(t.sky.allSatisfy { $0.star.mag <= 4 })
         let s = t.sky.first { $0.star.id == Self.sirius.id }!
         eq(s.x, 0, accuracy: 0.01); eq(s.y, 0, accuracy: 0.01); isTrue(s.hasSystem)
         isTrue(t.sky.contains { !$0.hasSystem })
+        // Raising the limit redraws at once, without waiting for the next motion sample.
+        let bright = t.sky.count
+        t.skyMagnitudeLimit = 6.5
+        isTrue(t.sky.count > 2 * bright, "\(t.sky.count) vs \(bright)")
         t.showSky = false
         isTrue(t.sky.isEmpty)
     }

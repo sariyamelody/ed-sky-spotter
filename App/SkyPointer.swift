@@ -13,6 +13,10 @@ final class SkyPointer: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let locationManager = CLLocationManager()
     /// True while the simulator drives the tracker; real sensor samples are ignored.
     var simulating = false
+    /// For the session log; plain properties so 30 Hz updates don't redraw the UI.
+    private(set) var compassAccuracy = "unknown"
+    private(set) var heading: Double = -1
+    private(set) var samples = 0
     private weak var tracker: TargetTracker?
 
     func attach(_ tracker: TargetTracker) { self.tracker = tracker }
@@ -30,11 +34,22 @@ final class SkyPointer: NSObject, ObservableObject, CLLocationManagerDelegate {
         motion.deviceMotionUpdateInterval = 1.0 / 30.0
         motion.startDeviceMotionUpdates(using: .xTrueNorthZVertical, to: .main) { [weak self] dm, _ in
             guard let dm else { return }
+            let heading = dm.heading
+            let accuracy: String = switch dm.magneticField.accuracy {
+            case .high: "high"
+            case .medium: "medium"
+            case .low: "low"
+            default: "uncalibrated"
+            }
             let r = dm.attitude.rotationMatrix
             let raw = [r.m11, r.m12, r.m13, r.m21, r.m22, r.m23, r.m31, r.m32, r.m33]
             // Self-check the matrix convention against measured gravity (see Pointing.normalized).
             let m = Pointing.normalized(rotation: raw, gravity: (dm.gravity.x, dm.gravity.y, dm.gravity.z))
-            Task { @MainActor in self?.handle(rotation: m) }
+            Task { @MainActor in
+                guard let self else { return }
+                self.samples += 1; self.heading = heading; self.compassAccuracy = accuracy
+                self.handle(rotation: m)
+            }
         }
     }
 

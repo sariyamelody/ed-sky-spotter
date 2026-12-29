@@ -84,11 +84,11 @@ public final class StarCatalog {
     }
 
     /// Stars within `radius` degrees of `dir`, best first. Ranking favours closeness but lets a clearly
-    /// brighter star win over a faint one that is only slightly nearer the crosshair.
-    public func nearest(to dir: Vec3, within radius: Double = 3, limit: Int = 6) -> [StarMatch] {
+    /// brighter star win over a faint one that is only slightly nearer the crosshair. Stars fainter than `maxMagnitude` are skipped.
+    public func nearest(to dir: Vec3, within radius: Double = 3, limit: Int = 6, maxMagnitude: Double = .infinity) -> [StarMatch] {
         let cosR = cos(rad(radius))
         var hits: [(StarMatch, Double)] = []
-        for i in stars.indices where dirs[i].dot(dir) >= cosR {
+        for i in stars.indices where stars[i].mag <= maxMagnitude && dirs[i].dot(dir) >= cosR {
             let sep = dirs[i].angle(to: dir)
             let score = sep + 0.3 * max(0, stars[i].mag + 1.5)
             hits.append((StarMatch(star: stars[i], separation: sep), score))

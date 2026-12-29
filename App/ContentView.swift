@@ -29,6 +29,8 @@ struct ContentView: View {
 
                 GuideOverlay(size: geo.size, fieldOfView: camera.fieldOfView)
 
+                LockPointer(size: geo.size, fieldOfView: camera.fieldOfView)
+
                 Reticle(diameter: reticleDiameter(height: geo.size.height), locked: tracker.isLocked)
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
 
@@ -38,6 +40,8 @@ struct ContentView: View {
                     TargetPanel()
                 }
                 .padding(.horizontal, 12)
+
+                if tracker.calibrationAim != nil { CalibrationCard() }
             }
             .contentShape(Rectangle())
             .onTapGesture { tracker.toggleLock() }   // tap anywhere on the sky to freeze/unfreeze
@@ -57,6 +61,13 @@ struct ContentView: View {
     private func reticleDiameter(height: Double) -> Double {
         let d = 2 * tracker.matchRadius * height / max(camera.fieldOfView, 30)
         return min(max(d, 56), 180)
+    }
+}
+
+extension View {
+    /// A 48-point tap area (Apple's minimum is 44) so the button works with gloves or cold fingers.
+    func hitTarget(alignment: Alignment = .center) -> some View {
+        imageScale(.large).frame(minWidth: 48, minHeight: 48, alignment: alignment).contentShape(Rectangle())
     }
 }
 
@@ -119,21 +130,44 @@ struct TopBar: View {
     @EnvironmentObject var tracker: TargetTracker
     @EnvironmentObject var pointer: SkyPointer
     @EnvironmentObject var sim: SimulatedSky
+    @EnvironmentObject var camera: CameraModel
     @Binding var showDebug: Bool
     @Binding var showStats: Bool
+    @State private var shownNote: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("ED Sky Spotter").font(.headline)
                 Spacer()
-                Button { sim.isOn.toggle() } label: { Image(systemName: sim.isOn ? "iphone.gen3.radiowaves.left.and.right" : "iphone.gen3") }
-                    .padding(.trailing, 8)
-                Button { tracker.showSky.toggle() } label: { Image(systemName: tracker.showSky ? "sparkles" : "sparkle") }
-                    .padding(.trailing, 8)
-                Button { showDebug.toggle() } label: { Image(systemName: "scope") }
+                if !sim.isOn {
+                    Button { camera.nightMode.toggle() } label: { Image(systemName: camera.nightMode ? "moon.stars.fill" : "moon").hitTarget() }
+                }
+                Button { sim.isOn.toggle() } label: { Image(systemName: sim.isOn ? "iphone.gen3.radiowaves.left.and.right" : "iphone.gen3").hitTarget() }
+                Menu {
+                    Toggle("Star overlay", isOn: $tracker.showSky)
+                    Picker("Faintest star drawn", selection: $tracker.skyMagnitudeLimit) {
+                        Text("Mag 3 · city sky").tag(3.0)
+                        Text("Mag 4 · suburbs").tag(4.0)
+                        Text("Mag 5 · dark rural sky").tag(5.0)
+                        Text("Mag 6.5 · whole catalog").tag(6.5)
+                    }
+                    Section {
+                        Button { tracker.startCalibration() } label: { Label("Calibrate compass…", systemImage: "location.north.line") }
+                        if tracker.headingCorrection != 0 {
+                            Button(role: .destructive) { tracker.setHeadingCorrection(0) } label: {
+                                Label(String(format: "Reset calibration (%.1f°)", tracker.headingCorrection), systemImage: "arrow.counterclockwise")
+                            }
+                        }
+                    }
+                } label: { Image(systemName: tracker.showSky ? "sparkles" : "sparkle").hitTarget() }
+                Button { showDebug.toggle() } label: { Image(systemName: "scope").hitTarget() }
             }
             if sim.isOn { SimBar() }
+            if let note = shownNote {
+                Text(note).font(.caption.weight(.semibold)).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+            }
             GuideBar()
             if let p = (sim.isOn ? nil : pointer.problem) ?? tracker.catalogError {
                 Text(p).font(.caption).padding(8).frame(maxWidth: .infinity, alignment: .leading)
@@ -149,9 +183,16 @@ struct TopBar: View {
                             sim.isOn ? sim.place.name : (pointer.location.map { String(format: "%.2f, %.2f", $0.coordinate.latitude, $0.coordinate.longitude) } ?? "no fix")))
                     .font(.caption.monospaced())
             }
+            if showDebug, !sim.isOn {
+                Text("camera: \(camera.exposureNote)").font(.caption.monospaced())
+            }
         }
-        .padding(.top, 58).padding(.horizontal, 4)
+        .padding(.top, 50).padding(.horizontal, 4)
         .shadow(radius: 4)
+        .onReceive(tracker.$calibrationNote.dropFirst()) { note in   // show each calibration result for a while
+            shownNote = note
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { if shownNote == note { shownNote = nil } }
+        }
     }
 }
 
@@ -188,8 +229,8 @@ struct GuideBar: View {
             case .idle: EmptyView()
             }
             if !entering {
-                Button { entering = true; focused = true } label: { Label("Find a system", systemImage: "location.north.line") }
-                    .font(.caption)
+                Button { entering = true; focused = true } label: { Label("Find a system", systemImage: "location.north.line").hitTarget(alignment: .leading) }
+                    .font(.subheadline)
             }
         }
     }
@@ -254,7 +295,9 @@ struct GuideOverlay: View {
     private func label(_ t: String) -> some View { Text(t).font(.system(.caption, design: .monospaced).weight(.bold)) }
 }
 
-/// AR star map: every catalog star in view, cyan if it exists in Elite (so you know it's a valid pick), grey if not.
+/// AR star map of naked-eye stars, cyan if it exists in Elite (so you know it's a valid pick), grey if not.
+/// Open rings, bigger for brighter stars, so the real star stays visible inside its ring: a star sitting off-centre
+/// in its ring shows how far the phone's compass and tilt are off.
 struct SkyOverlay: View {
     @EnvironmentObject var tracker: TargetTracker
     let size: CGSize
@@ -266,15 +309,120 @@ struct SkyOverlay: View {
             for d in tracker.sky {
                 let p = CGPoint(x: sz.width / 2 + d.x * focal, y: sz.height / 2 - d.y * focal)
                 guard p.x > -20, p.x < sz.width + 20, p.y > -20, p.y < sz.height + 20 else { continue }
-                let r = min(max(4.2 - 0.6 * d.star.mag, 1.2), 5)
-                let tint: Color = d.hasSystem ? .cyan : .white.opacity(0.45)
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(tint))
-                if d.hasSystem ? d.star.mag < 4.5 : (d.star.proper != nil && d.star.mag < 3) {
+                let r = min(max(10 - 1.6 * d.star.mag, 2.5), 11)
+                let tint: Color = d.hasSystem ? .cyan : .white.opacity(0.6)
+                ctx.stroke(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(tint), lineWidth: 1.5)
+                if d.star.mag < 3 {
                     ctx.draw(Text(d.star.displayName).font(.caption2).foregroundColor(tint), at: CGPoint(x: p.x + r + 4, y: p.y), anchor: .leading)
                 }
             }
+            // Sun, Moon and planets: filled discs in their classical colours, always labelled.
+            for b in tracker.bodies {
+                let p = CGPoint(x: sz.width / 2 + b.x * focal, y: sz.height / 2 - b.y * focal)
+                guard p.x > -20, p.x < sz.width + 20, p.y > -20, p.y < sz.height + 20 else { continue }
+                let r: Double = b.body == .sun || b.body == .moon ? 12 : 7
+                let disc = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+                ctx.fill(disc, with: .color(b.body.color.opacity(0.85)))
+                ctx.stroke(disc, with: .color(.white.opacity(0.8)), lineWidth: 1)
+                ctx.draw(Text(b.body.rawValue).font(.caption.weight(.semibold)).foregroundColor(b.body.color),
+                         at: CGPoint(x: p.x + r + 5, y: p.y), anchor: .leading)
+            }
         }
         .allowsHitTesting(false)
+    }
+}
+
+extension SolarSystem.Body {
+    /// Traditional planetary colours: gold Sun, silver Moon, orange Mercury, green Venus, red Mars, blue Jupiter,
+    /// indigo Saturn (lightened so it shows on a night sky).
+    var color: Color {
+        switch self {
+        case .sun: Color(red: 1, green: 0.78, blue: 0.2)
+        case .moon: Color(red: 0.86, green: 0.88, blue: 0.93)
+        case .mercury: Color(red: 1, green: 0.55, blue: 0.15)
+        case .venus: Color(red: 0.3, green: 0.9, blue: 0.45)
+        case .mars: Color(red: 1, green: 0.25, blue: 0.2)
+        case .jupiter: Color(red: 0.3, green: 0.45, blue: 1)
+        case .saturn: Color(red: 0.55, green: 0.45, blue: 0.95)
+        }
+    }
+}
+
+/// Full-screen instructions while calibrating. You aim by eye along the phone's top edge, so nothing on screen has
+/// to be watched or tapped: ticks while you hold still, a success buzz when it's done.
+struct CalibrationCard: View {
+    @EnvironmentObject var tracker: TargetTracker
+    @State private var ticks = 0
+
+    var body: some View {
+        let aim = tracker.calibrationAim
+        VStack(spacing: 18) {
+            Image(systemName: "iphone.gen3").font(.system(size: 54)).rotationEffect(.degrees(-20))
+                .overlay(alignment: .top) { Image(systemName: "arrow.up").font(.title).offset(y: -44) }
+                .padding(.top, 40)
+            Text("Calibrate compass").font(.title2.weight(.bold))
+            Text("Point the phone's **top edge** at a bright star, planet or the Moon, like aiming a pencil. Sight along the edge with one eye. Hold still until it buzzes.")
+                .multilineTextAlignment(.center).font(.body)
+            ProgressView(value: aim?.progress ?? 0).tint(.green).frame(maxWidth: 240)
+            Text(aim?.target.map { "Aiming at \($0)" } ?? "No bright star where the top edge points yet")
+                .font(.headline).foregroundStyle(aim?.target == nil ? .secondary : .primary)
+            Text("Use something above the rooftops: the brightest stars, Jupiter or the Moon.")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button(role: .cancel) { tracker.cancelCalibration() } label: { Text("Cancel").frame(maxWidth: .infinity).frame(minHeight: 44) }
+                .buttonStyle(.bordered).controlSize(.large).padding(.top, 8)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black.opacity(0.85))
+        .contentShape(Rectangle()).onTapGesture {}   // taps here don't lock a star behind the card
+        .onReceive(tracker.$calibrationAim) { a in
+            // A light tick at each third of the hold, so you know it's counting without looking.
+            let n = Int(((a?.progress ?? 0) * 3).rounded(.down))
+            if n > ticks { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+            ticks = n
+        }
+        .onDisappear {
+            if tracker.calibrationNote?.hasPrefix("Calibrated") == true { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        }
+    }
+}
+
+/// Orange carets on the screen edge pointing at the locked star once it has left the screen.
+struct LockPointer: View {
+    @EnvironmentObject var tracker: TargetTracker
+    let size: CGSize
+    let fieldOfView: Double
+
+    var body: some View {
+        ZStack {
+            if let bearing = tracker.lockBearing, let star = tracker.selected, !onScreen {
+                let p = edgePoint(bearing: bearing)
+                VStack(spacing: -14) { Text("^"); Text("^").opacity(0.7) }
+                    .font(.system(.title, design: .monospaced).weight(.bold))
+                    .rotationEffect(.degrees(bearing))
+                    .position(p)
+                Text(star.displayName).font(.system(.caption, design: .monospaced).weight(.bold))
+                    .fixedSize()
+                    .position(x: min(max(p.x, 70), size.width - 70), y: min(max(p.y + (p.y < size.height / 2 ? 34 : -34), 20), size.height - 20))
+            }
+        }
+        .foregroundStyle(.orange).shadow(color: .black, radius: 2)
+        .allowsHitTesting(false)
+    }
+
+    private var onScreen: Bool {
+        guard let m = tracker.markers.first(where: \.isSelected) else { return false }
+        let focal = (size.height / 2) / tan(fieldOfView * .pi / 360)
+        let x = size.width / 2 + m.x * focal, y = size.height / 2 - m.y * focal
+        return x > 20 && x < size.width - 20 && y > 20 && y < size.height - 20
+    }
+
+    /// Where a ray from the centre at `bearing` (clockwise from up) meets the screen edge, inset so the caret fits.
+    private func edgePoint(bearing: Double) -> CGPoint {
+        let a = bearing * .pi / 180, dx = sin(a), dy = -cos(a)
+        let hw = size.width / 2 - 28, hh = size.height / 2 - 120   // keep clear of the top bar and the card
+        let t = min(abs(dx) > 1e-6 ? hw / abs(dx) : .infinity, abs(dy) > 1e-6 ? hh / abs(dy) : .infinity)
+        return CGPoint(x: size.width / 2 + dx * t, y: size.height / 2 + dy * t)
     }
 }
 

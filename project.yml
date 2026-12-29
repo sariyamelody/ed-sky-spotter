@@ -18,7 +18,8 @@ targets:
     settings:
       base:
         SWIFT_VERSION: "5.0"
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.edskyspotter   # change me, then pick your team under Signing
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.edskyspotter   # change me, and set your own team below
+        DEVELOPMENT_TEAM: V87HV3S9C4
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
     info:
