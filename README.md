@@ -53,7 +53,7 @@ Lock onto a star with the real star centred and the LOCK line gives the pointing
 - EDSM's `sphere-systems` (position search) was returning 503 when built, so there is no coordinate-only fallback.
 - Satellites aren't shown, and planets can't be selected; proper motion is ignored.
 
-Data: HYG database (CC BY-SA 4.0), EDSM. Not affiliated with Frontier Developments or Inara.
+Data: HYG database (CC BY-SA 4.0), EDSM; see [NOTICE.md](NOTICE.md). Not affiliated with Frontier Developments or Inara.
 
 ## How stars are matched to ED systems
 
