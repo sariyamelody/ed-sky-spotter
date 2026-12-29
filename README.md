@@ -30,6 +30,12 @@ max ISO, focus at infinity; switch it off in daylight). A real star sitting off-
 The Sun, Moon and planets (Mercury to Saturn) are drawn as filled discs in their traditional colours. When a locked star
 leaves the screen, orange carets on the edge point back to it.
 
+
+Each run writes a log to the app's `Documents/logs` (events plus a status line every 5 s: pointing, compass calibration,
+real camera exposure, CPU, temperature). Pull it with
+`xcrun devicectl device copy from --device <UDID> --domain-type appDataContainer --domain-identifier com.example.edskyspotter --source Documents/logs/<file> --destination .`.
+Lock onto a star with the real star centred and the LOCK line gives the pointing error.
+
 ## Known limits
 - Not every real star exists in ED (many HIP-numbered ones don't); those show "no Elite system" with names tried.
 - EDSM's `sphere-systems` (position search) was returning 503 when built, so there is no coordinate-only fallback.

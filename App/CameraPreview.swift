@@ -46,6 +46,19 @@ final class CameraModel: ObservableObject {
         }
     }
 
+    /// The longest exposure and highest ISO the active camera format allows, for the session log.
+    var formatLimits: String {
+        guard let f = device?.activeFormat else { return "no camera" }
+        return String(format: "max exposure %.2f s · max ISO %.0f", f.maxExposureDuration.seconds, f.maxISO)
+    }
+
+    /// What the sensor is really doing right now (it can differ from what was asked for).
+    var liveExposure: String {
+        guard let d = device else { return "no camera" }
+        return String(format: "1/%.0f s ISO %.0f frame 1/%.0f s focus %.2f", 1 / d.exposureDuration.seconds, d.iso,
+                      1 / max(d.activeVideoMaxFrameDuration.seconds, 1e-6), d.lensPosition)
+    }
+
     private func applyExposure() {
         guard let dev = device, (try? dev.lockForConfiguration()) != nil else { return }
         defer { dev.unlockForConfiguration() }

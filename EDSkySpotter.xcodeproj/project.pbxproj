@@ -10,6 +10,7 @@
 		0886F22C596F96730BC1C326 /* SkySpotterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DBDD3D2DF4592601880A4A8 /* SkySpotterApp.swift */; };
 		332C2B3A167DA8FC2B2D9FB4 /* SimulatedSky.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D2114A14BA5DC1E0E68436D /* SimulatedSky.swift */; };
 		47A0C26F6968A8754C9D000F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF341FCFD24530559E819836 /* ContentView.swift */; };
+		89B741130AC752B5869A9D3D /* SessionLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F660293CD7C394BD8124AC3A /* SessionLog.swift */; };
 		9C17C8D7A8F52C53465F3CF8 /* CameraPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79583C7AE935DB6CF3FE1296 /* CameraPreview.swift */; };
 		C5C03982B5B10841747FBFDB /* SkyPointer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D2A03A74942E9A802E2DCDA /* SkyPointer.swift */; };
 		DB1B04E5AA9FD882CEE9624C /* SkyCore in Frameworks */ = {isa = PBXBuildFile; productRef = F0409289774B1B7A8C14016C /* SkyCore */; };
@@ -26,6 +27,7 @@
 		8CE3E50F0A3EA32477B64289 /* ed-sky-spotter */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "ed-sky-spotter"; path = .; sourceTree = SOURCE_ROOT; };
 		8DBDD3D2DF4592601880A4A8 /* SkySpotterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkySpotterApp.swift; sourceTree = "<group>"; };
 		BF341FCFD24530559E819836 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		F660293CD7C394BD8124AC3A /* SessionLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLog.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -54,6 +56,7 @@
 				79583C7AE935DB6CF3FE1296 /* CameraPreview.swift */,
 				BF341FCFD24530559E819836 /* ContentView.swift */,
 				3DB7D0407FBB8F2EC9022049 /* Info.plist */,
+				F660293CD7C394BD8124AC3A /* SessionLog.swift */,
 				1D2114A14BA5DC1E0E68436D /* SimulatedSky.swift */,
 				5D2A03A74942E9A802E2DCDA /* SkyPointer.swift */,
 				8DBDD3D2DF4592601880A4A8 /* SkySpotterApp.swift */,
@@ -144,6 +147,7 @@
 			files = (
 				9C17C8D7A8F52C53465F3CF8 /* CameraPreview.swift in Sources */,
 				47A0C26F6968A8754C9D000F /* ContentView.swift in Sources */,
+				89B741130AC752B5869A9D3D /* SessionLog.swift in Sources */,
 				332C2B3A167DA8FC2B2D9FB4 /* SimulatedSky.swift in Sources */,
 				C5C03982B5B10841747FBFDB /* SkyPointer.swift in Sources */,
 				0886F22C596F96730BC1C326 /* SkySpotterApp.swift in Sources */,

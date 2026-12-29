@@ -7,6 +7,7 @@ struct SkySpotterApp: App {
     @StateObject private var pointer = SkyPointer()
     @StateObject private var camera = CameraModel()
     @StateObject private var sim = SimulatedSky()
+    @StateObject private var log = SessionLog()
 
     var body: some Scene {
         WindowGroup {
@@ -28,6 +29,7 @@ struct SkySpotterApp: App {
                     }
                     pointer.start()
                     if !ProcessInfo.processInfo.arguments.contains("-simulate") { camera.start() }
+                    log.start(tracker: tracker, pointer: pointer, camera: camera, sim: sim)
                     UIApplication.shared.isIdleTimerDisabled = true
                 }
         }
