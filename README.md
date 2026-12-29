@@ -27,11 +27,13 @@ reticle. The scope button shows alt/az/RA/Dec — Polaris should read altitude �
 A phone preview shows only the brightest few stars, so two things are on by default: the AR overlay (sparkles button),
 which rings naked-eye stars (mag ≤ 4) where the app thinks they are, and night camera mode (moon button: up to 1/10 s exposure,
 max ISO, focus at infinity; switch it off in daylight). A real star sitting off-centre in its ring shows the pointing error.
+The Sun, Moon and planets (Mercury to Saturn) are drawn as filled discs in their traditional colours. When a locked star
+leaves the screen, orange carets on the edge point back to it.
 
 ## Known limits
 - Not every real star exists in ED (many HIP-numbered ones don't); those show "no Elite system" with names tried.
 - EDSM's `sphere-systems` (position search) was returning 503 when built, so there is no coordinate-only fallback.
-- Planets, satellites and the Moon aren't in the catalog; proper motion is ignored.
+- Satellites aren't shown, and planets can't be selected; proper motion is ignored.
 
 Data: HYG database (CC BY-SA 4.0), EDSM. Not affiliated with Frontier Developments or Inara.
 

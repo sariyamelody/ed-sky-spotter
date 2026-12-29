@@ -30,10 +30,19 @@ public final class TargetTracker: ObservableObject {
         public var id: Int { star.id }
     }
 
+    /// A Sun, Moon or planet drawn by the AR overlay.
+    public struct BodyDot: Identifiable {
+        public let body: SolarSystem.Body
+        public let x: Double, y: Double
+        public var id: String { body.rawValue }
+    }
+
     /// AR overlay: catalog stars in view down to `skyMagnitudeLimit`. On by default because a phone's live preview
     /// shows few real stars, so the overlay is what you aim with. Costs one pass over the catalog per motion sample.
-    @Published public var showSky = true { didSet { if showSky { refreshSky() } else { sky = [] } } }
+    @Published public var showSky = true { didSet { if showSky { refreshSky() } else { sky = []; bodies = [] } } }
     @Published public private(set) var sky: [SkyDot] = []
+    /// Sun, Moon and planets in view, drawn with the overlay whatever the magnitude limit.
+    @Published public private(set) var bodies: [BodyDot] = []
     /// Half-angle of the cone searched for the overlay; must cover the screen diagonal of a phone camera.
     public var skyRadius: Double = 50
     /// Faintest star the overlay draws: about what the naked eye sees from a suburban sky.
@@ -46,6 +55,8 @@ public final class TargetTracker: ObservableObject {
     @Published public private(set) var system: EDSystemRef?
     @Published public private(set) var details: Details = .notRequested
     @Published public private(set) var isLocked = false { didSet { refreshMarkers() } }
+    /// While locked: which way to turn to the locked star, degrees clockwise from screen-up. nil when not locked.
+    @Published public private(set) var lockBearing: Double?
     @Published public private(set) var aim: (alt: Double, az: Double, ra: Double, dec: Double)?
     @Published public var catalogError: String?
     @Published public private(set) var guideTarget: GuideTarget?
@@ -62,6 +73,7 @@ public final class TargetTracker: ObservableObject {
     private var task: Task<Void, Never>?
     private var guideToken = 0
     private var attitude: (rotation: [Double], lat: Double, lon: Double, date: Date)?
+    private var bodyCache: (date: Date, dirs: [(SolarSystem.Body, Vec3)])?
 
     public init(catalog: StarCatalog? = nil, map: EDSystemMap = .loadBundled(), client: EDSMClient = EDSMClient(),
                 store: DetailsStore = FileDetailsStore.standard()) {
@@ -91,7 +103,19 @@ public final class TargetTracker: ObservableObject {
         refreshSky()
     }
 
-    private func refreshSky() { if showSky { sky = skyDots() } }
+    private func refreshSky() {
+        guard showSky else { return }
+        sky = skyDots()
+        guard let a = attitude else { return }
+        // Planets crawl against the stars, so their positions are reused for a minute.
+        if bodyCache.map({ abs($0.date.timeIntervalSince(a.date)) > 60 }) ?? true {
+            bodyCache = (a.date, SolarSystem.Body.allCases.map { ($0, SolarSystem.direction(of: $0, date: a.date, latitude: a.lat, longitude: a.lon)) })
+        }
+        bodies = bodyCache!.dirs.compactMap { body, dir in
+            Pointing.tangentOffset(of: dir, rotation: a.rotation, latitude: a.lat, longitude: a.lon, date: a.date)
+                .flatMap { abs($0.x) < 2 && abs($0.y) < 2 ? BodyDot(body: body, x: $0.x, y: $0.y) : nil }   // within ~63° of centre
+        }
+    }
 
     private func skyDots() -> [SkyDot] {
         guard let catalog, let a = attitude else { return [] }
@@ -148,7 +172,7 @@ public final class TargetTracker: ObservableObject {
     }
 
     private func refreshMarkers() {
-        guard let a = attitude else { markers = []; return }
+        guard let a = attitude else { markers = []; lockBearing = nil; return }
         // Locked means focused on one star: its neighbours lose their rings.
         var stars = isLocked ? [] : candidates.map(\.star)
         if let s = selected, !stars.contains(where: { $0.id == s.id }) { stars.append(s) }
@@ -156,6 +180,10 @@ public final class TargetTracker: ObservableObject {
             Pointing.tangentOffset(of: star.direction, rotation: a.rotation, latitude: a.lat, longitude: a.lon, date: a.date)
                 .map { Marker(star: star, x: $0.x, y: $0.y, isSelected: star.id == selected?.id) }
         }
+        lockBearing = isLocked ? selected.map { s in
+            let v = Pointing.cameraVector(of: s.direction, rotation: a.rotation, latitude: a.lat, longitude: a.lon, date: a.date)
+            return atan2(v.x, v.y) * 180 / .pi
+        } : nil
     }
 
     /// Choose a star. Offline; shows cached details if we already have fresh ones.

@@ -19,7 +19,13 @@ struct SkySpotterApp: App {
                 .onAppear {
                     pointer.attach(tracker)
                     sim.attach(tracker: tracker, pointer: pointer)
-                    if ProcessInfo.processInfo.arguments.contains("-simulate") { sim.tonight(); sim.isOn = true }
+                    if ProcessInfo.processInfo.arguments.contains("-simulate") {
+                        sim.tonight(); sim.isOn = true
+                        // e.g. -simAlt 20 -simAz 80 to start the simulated phone pointing somewhere
+                        let d = UserDefaults.standard
+                        if d.object(forKey: "simAlt") != nil { sim.alt = d.double(forKey: "simAlt") }
+                        if d.object(forKey: "simAz") != nil { sim.az = d.double(forKey: "simAz") }
+                    }
                     pointer.start()
                     if !ProcessInfo.processInfo.arguments.contains("-simulate") { camera.start() }
                     UIApplication.shared.isIdleTimerDisabled = true

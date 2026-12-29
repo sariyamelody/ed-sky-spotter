@@ -29,6 +29,8 @@ struct ContentView: View {
 
                 GuideOverlay(size: geo.size, fieldOfView: camera.fieldOfView)
 
+                LockPointer(size: geo.size, fieldOfView: camera.fieldOfView)
+
                 Reticle(diameter: reticleDiameter(height: geo.size.height), locked: tracker.isLocked)
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
 
@@ -295,8 +297,74 @@ struct SkyOverlay: View {
                     ctx.draw(Text(d.star.displayName).font(.caption2).foregroundColor(tint), at: CGPoint(x: p.x + r + 4, y: p.y), anchor: .leading)
                 }
             }
+            // Sun, Moon and planets: filled discs in their classical colours, always labelled.
+            for b in tracker.bodies {
+                let p = CGPoint(x: sz.width / 2 + b.x * focal, y: sz.height / 2 - b.y * focal)
+                guard p.x > -20, p.x < sz.width + 20, p.y > -20, p.y < sz.height + 20 else { continue }
+                let r: Double = b.body == .sun || b.body == .moon ? 12 : 7
+                let disc = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+                ctx.fill(disc, with: .color(b.body.color.opacity(0.85)))
+                ctx.stroke(disc, with: .color(.white.opacity(0.8)), lineWidth: 1)
+                ctx.draw(Text(b.body.rawValue).font(.caption.weight(.semibold)).foregroundColor(b.body.color),
+                         at: CGPoint(x: p.x + r + 5, y: p.y), anchor: .leading)
+            }
         }
         .allowsHitTesting(false)
+    }
+}
+
+extension SolarSystem.Body {
+    /// Traditional planetary colours: gold Sun, silver Moon, orange Mercury, green Venus, red Mars, blue Jupiter,
+    /// indigo Saturn (lightened so it shows on a night sky).
+    var color: Color {
+        switch self {
+        case .sun: Color(red: 1, green: 0.78, blue: 0.2)
+        case .moon: Color(red: 0.86, green: 0.88, blue: 0.93)
+        case .mercury: Color(red: 1, green: 0.55, blue: 0.15)
+        case .venus: Color(red: 0.3, green: 0.9, blue: 0.45)
+        case .mars: Color(red: 1, green: 0.25, blue: 0.2)
+        case .jupiter: Color(red: 0.3, green: 0.45, blue: 1)
+        case .saturn: Color(red: 0.55, green: 0.45, blue: 0.95)
+        }
+    }
+}
+
+/// Orange carets on the screen edge pointing at the locked star once it has left the screen.
+struct LockPointer: View {
+    @EnvironmentObject var tracker: TargetTracker
+    let size: CGSize
+    let fieldOfView: Double
+
+    var body: some View {
+        ZStack {
+            if let bearing = tracker.lockBearing, let star = tracker.selected, !onScreen {
+                let p = edgePoint(bearing: bearing)
+                VStack(spacing: -14) { Text("^"); Text("^").opacity(0.7) }
+                    .font(.system(.title, design: .monospaced).weight(.bold))
+                    .rotationEffect(.degrees(bearing))
+                    .position(p)
+                Text(star.displayName).font(.system(.caption, design: .monospaced).weight(.bold))
+                    .fixedSize()
+                    .position(x: min(max(p.x, 70), size.width - 70), y: min(max(p.y + (p.y < size.height / 2 ? 34 : -34), 20), size.height - 20))
+            }
+        }
+        .foregroundStyle(.orange).shadow(color: .black, radius: 2)
+        .allowsHitTesting(false)
+    }
+
+    private var onScreen: Bool {
+        guard let m = tracker.markers.first(where: \.isSelected) else { return false }
+        let focal = (size.height / 2) / tan(fieldOfView * .pi / 360)
+        let x = size.width / 2 + m.x * focal, y = size.height / 2 - m.y * focal
+        return x > 20 && x < size.width - 20 && y > 20 && y < size.height - 20
+    }
+
+    /// Where a ray from the centre at `bearing` (clockwise from up) meets the screen edge, inset so the caret fits.
+    private func edgePoint(bearing: Double) -> CGPoint {
+        let a = bearing * .pi / 180, dx = sin(a), dy = -cos(a)
+        let hw = size.width / 2 - 28, hh = size.height / 2 - 120   // keep clear of the top bar and the card
+        let t = min(abs(dx) > 1e-6 ? hw / abs(dx) : .infinity, abs(dy) > 1e-6 ? hh / abs(dy) : .infinity)
+        return CGPoint(x: size.width / 2 + dx * t, y: size.height / 2 + dy * t)
     }
 }
 
