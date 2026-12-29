@@ -359,7 +359,7 @@ struct CalibrationCard: View {
         let aim = tracker.calibrationAim
         VStack(spacing: 14) {
             Text("Calibrate compass").font(.title2.weight(.bold)).padding(.top, 56)
-            Text("Point the phone's **top edge** at a bright object, like aiming a pencil. Any screen angle is fine. Hold still until it buzzes.")
+            Text("Point the phone's **top edge** at a bright object **below 45°**, like aiming a pencil. Any screen angle is fine. Hold still until it buzzes.")
                 .multilineTextAlignment(.center).font(.callout)
             if let aim {
                 SkyRadar(aim: aim).frame(width: 300, height: 300)
@@ -391,7 +391,8 @@ struct CalibrationCard: View {
     /// "Holding on Saturn…" once in range, otherwise which way to move toward the nearest bright object.
     private func guidance(_ aim: TargetTracker.CalibrationAim) -> String {
         if let t = aim.target { return "Holding on \(t)…" }
-        guard let n = aim.beacons.min(by: { separation(aim, $0) < separation(aim, $1) }) else { return "No bright objects above the horizon" }
+        let low = aim.beacons.filter { $0.alt <= Calibration.maxTargetAltitude }
+        guard let n = low.min(by: { separation(aim, $0) < separation(aim, $1) }) else { return "No bright objects between the horizon and 45° up" }
         let turn = SkyRadar.wrap180(n.az - aim.edgeAz), raise = n.alt - aim.edgeAlt
         var steps: [String] = []
         if abs(raise) >= 2 { steps.append(String(format: "%@ %.0f°", raise > 0 ? "raise" : "lower", abs(raise))) }
@@ -424,6 +425,7 @@ struct SkyRadar: View {
             ctx.fill(ring(R), with: .color(Color(red: 0.05, green: 0.08, blue: 0.18)))
             ctx.stroke(ring(R), with: .color(.white.opacity(0.5)), lineWidth: 1.5)
             for alt in [30.0, 60.0] { ctx.stroke(ring(R * (90 - alt) / 90), with: .color(.white.opacity(0.15)), lineWidth: 1) }
+            ctx.stroke(ring(R * (90 - Calibration.maxTargetAltitude) / 90), with: .color(.green.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
             for (label, az) in [("N", 0.0), ("E", 90.0), ("S", 180.0), ("W", 270.0)] {
                 ctx.draw(Text(label).font(.caption.weight(.bold)).foregroundColor(.white.opacity(0.7)), at: point(alt: -12, az: az))
             }
@@ -431,7 +433,8 @@ struct SkyRadar: View {
             var taken: [CGRect] = []
             for b in aim.beacons {
                 let p = point(alt: b.alt, az: b.az), r = min(max(5 - b.mag, 2.5), 7)
-                let color = SolarSystem.Body(rawValue: b.name)?.color ?? Color(red: 1, green: 0.95, blue: 0.75)
+                let usable = b.alt <= Calibration.maxTargetAltitude   // higher ones magnify sighting errors, so they're dimmed
+                let color = (SolarSystem.Body(rawValue: b.name)?.color ?? Color(red: 1, green: 0.95, blue: 0.75)).opacity(usable ? 1 : 0.35)
                 ctx.fill(ring(r).offsetBy(dx: p.x - c.x, dy: p.y - c.y), with: .color(color))
                 let w = 6.5 * Double(b.name.count)   // labels that would run off the right edge go on the left
                 let label = CGRect(x: p.x + r + 3 + w > sz.width ? p.x - r - 3 - w : p.x + r + 3, y: p.y - 7, width: w, height: 14)
