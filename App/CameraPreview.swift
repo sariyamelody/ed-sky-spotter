@@ -7,6 +7,12 @@ final class CameraModel: ObservableObject {
     /// Horizontal field of view of the sensor's long axis, in degrees (sizes the reticle).
     @Published private(set) var fieldOfView: Double = 63
     @Published private(set) var denied = false
+    /// Long exposure at the sensor's top ISO with focus held at infinity, so bright stars show in the preview.
+    /// Daylight turns the picture white; switch it off then.
+    @Published var nightMode = true { didSet { applyExposure() } }
+    /// What the camera is actually doing, for the debug readout ("night 1/10 s · ISO 2304").
+    @Published private(set) var exposureNote = ""
+    private var device: AVCaptureDevice?
     private var configured = false
 
     func start() {
@@ -29,10 +35,38 @@ final class CameraModel: ObservableObject {
             session.addInput(input)
             session.commitConfiguration()
             fieldOfView = Double(dev.activeFormat.videoFieldOfView)
+            device = dev
             configured = true
         }
         let s = session
-        DispatchQueue.global(qos: .userInitiated).async { if !s.isRunning { s.startRunning() } }
+        // Exposure settings go on once the session runs; starting it applies the preset's defaults.
+        DispatchQueue.global(qos: .userInitiated).async {
+            if !s.isRunning { s.startRunning() }
+            Task { @MainActor in self.applyExposure() }
+        }
+    }
+
+    private func applyExposure() {
+        guard let dev = device, (try? dev.lockForConfiguration()) != nil else { return }
+        defer { dev.unlockForConfiguration() }
+        if nightMode {
+            // Capped at 1/10 s: 1/4 s left the preview a frame or more behind the overlay, which follows the gyro at 30 Hz.
+            let f = dev.activeFormat
+            let slowestFPS = f.videoSupportedFrameRateRanges.map(\.minFrameRate).min() ?? 30
+            let seconds = min(0.1, f.maxExposureDuration.seconds, 1 / slowestFPS)
+            let d = CMTime(seconds: seconds, preferredTimescale: 1_000_000)
+            dev.activeVideoMaxFrameDuration = d
+            dev.activeVideoMinFrameDuration = d
+            dev.setExposureModeCustom(duration: d, iso: f.maxISO)
+            if dev.isLockingFocusWithCustomLensPositionSupported { dev.setFocusModeLocked(lensPosition: 1) }   // 1 = farthest
+            exposureNote = String(format: "night 1/%.0f s · ISO %.0f", 1 / seconds, f.maxISO)
+        } else {
+            dev.activeVideoMinFrameDuration = .invalid   // .invalid restores the format's default frame rate
+            dev.activeVideoMaxFrameDuration = .invalid
+            if dev.isExposureModeSupported(.continuousAutoExposure) { dev.exposureMode = .continuousAutoExposure }
+            if dev.isFocusModeSupported(.continuousAutoFocus) { dev.focusMode = .continuousAutoFocus }
+            exposureNote = "auto exposure"
+        }
     }
 }
 

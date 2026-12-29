@@ -24,9 +24,9 @@ Core logic is a plain Swift package (`SkyCore`); run `swift test` on any Mac (19
 Tap the sky to **freeze** the target so you can lower the phone and read/tap through. Chips list other stars in the
 reticle. The scope button shows alt/az/RA/Dec — Polaris should read altitude ≈ your latitude, azimuth ≈ 0°.
 
-A phone preview shows only the brightest few stars, so the AR overlay (sparkles button) is on by default. It rings
-naked-eye stars (mag ≤ 4, changeable in its menu) where the app thinks they are; a real star sitting off-centre in its
-ring shows the pointing error.
+A phone preview shows only the brightest few stars, so two things are on by default: the AR overlay (sparkles button),
+which rings naked-eye stars (mag ≤ 4) where the app thinks they are, and night camera mode (moon button: up to 1/10 s exposure,
+max ISO, focus at infinity; switch it off in daylight). A real star sitting off-centre in its ring shows the pointing error.
 
 ## Known limits
 - Not every real star exists in ED (many HIP-numbered ones don't); those show "no Elite system" with names tried.

@@ -126,6 +126,7 @@ struct TopBar: View {
     @EnvironmentObject var tracker: TargetTracker
     @EnvironmentObject var pointer: SkyPointer
     @EnvironmentObject var sim: SimulatedSky
+    @EnvironmentObject var camera: CameraModel
     @Binding var showDebug: Bool
     @Binding var showStats: Bool
 
@@ -134,6 +135,9 @@ struct TopBar: View {
             HStack {
                 Text("ED Sky Spotter").font(.headline)
                 Spacer()
+                if !sim.isOn {
+                    Button { camera.nightMode.toggle() } label: { Image(systemName: camera.nightMode ? "moon.stars.fill" : "moon").hitTarget() }
+                }
                 Button { sim.isOn.toggle() } label: { Image(systemName: sim.isOn ? "iphone.gen3.radiowaves.left.and.right" : "iphone.gen3").hitTarget() }
                 Menu {
                     Toggle("Star overlay", isOn: $tracker.showSky)
@@ -161,6 +165,9 @@ struct TopBar: View {
                             a.alt, a.az, a.ra / 15, a.dec,
                             sim.isOn ? sim.place.name : (pointer.location.map { String(format: "%.2f, %.2f", $0.coordinate.latitude, $0.coordinate.longitude) } ?? "no fix")))
                     .font(.caption.monospaced())
+            }
+            if showDebug, !sim.isOn {
+                Text("camera: \(camera.exposureNote)").font(.caption.monospaced())
             }
         }
         .padding(.top, 50).padding(.horizontal, 4)
