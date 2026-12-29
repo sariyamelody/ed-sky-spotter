@@ -34,7 +34,8 @@ leaves the screen, orange carets on the edge point back to it.
 the edge by eye, and hold still. After 1.5 s steady it buzzes and corrects the compass heading (the weak sensor; tilt
 comes from gravity). The camera never has to see the star and nothing is tapped while aiming. The target is the
 brightest-class object (Moon, planets, stars mag ≤ 1.5) nearest where the edge points, within 8°. The correction is
-saved and logged with a tilt check; "Reset calibration" clears it.
+saved and logged with a tilt check; "Reset calibration" clears it. While aiming, a heading-up sky map shows the bright objects
+above the horizon and where the edge points, with a "raise / turn" hint toward the nearest one.
 
 Each run writes a log to the app's `Documents/logs` (events plus a status line every 5 s: pointing, compass calibration,
 real camera exposure, CPU, temperature). Pull it with

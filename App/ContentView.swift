@@ -348,41 +348,105 @@ extension SolarSystem.Body {
     }
 }
 
-/// Full-screen instructions while calibrating. You aim by eye along the phone's top edge, so nothing on screen has
-/// to be watched or tapped: ticks while you hold still, a success buzz when it's done.
+/// Full-screen guide while calibrating. You aim by eye along the phone's top edge, so nothing on screen has to be
+/// tapped while aiming: a sky map shows where the bright objects are, ticks play while you hold still, and a success
+/// buzz plays when it's done.
 struct CalibrationCard: View {
     @EnvironmentObject var tracker: TargetTracker
     @State private var ticks = 0
 
     var body: some View {
         let aim = tracker.calibrationAim
-        VStack(spacing: 18) {
-            Image(systemName: "iphone.gen3").font(.system(size: 54)).rotationEffect(.degrees(-20))
-                .overlay(alignment: .top) { Image(systemName: "arrow.up").font(.title).offset(y: -44) }
-                .padding(.top, 40)
-            Text("Calibrate compass").font(.title2.weight(.bold))
-            Text("Point the phone's **top edge** at a bright star, planet or the Moon, like aiming a pencil. Sight along the edge with one eye. Hold still until it buzzes.")
-                .multilineTextAlignment(.center).font(.body)
-            ProgressView(value: aim?.progress ?? 0).tint(.green).frame(maxWidth: 240)
-            Text(aim?.target.map { "Aiming at \($0)" } ?? "No bright star where the top edge points yet")
-                .font(.headline).foregroundStyle(aim?.target == nil ? .secondary : .primary)
-            Text("Use something above the rooftops: the brightest stars, Jupiter or the Moon.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        VStack(spacing: 14) {
+            Text("Calibrate compass").font(.title2.weight(.bold)).padding(.top, 56)
+            Text("Point the phone's **top edge** at a bright object, like aiming a pencil. Any screen angle is fine. Hold still until it buzzes.")
+                .multilineTextAlignment(.center).font(.callout)
+            if let aim {
+                SkyRadar(aim: aim).frame(width: 300, height: 300)
+                Text(guidance(aim)).font(.headline).multilineTextAlignment(.center)
+                    .foregroundStyle(aim.target == nil ? Color.primary : Color.green)
+                ProgressView(value: aim.progress).tint(.green).frame(maxWidth: 240)
+                Text("The map uses the compass you're calibrating, so use it to find the object, then line the edge up by eye.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            Spacer()
             Button(role: .cancel) { tracker.cancelCalibration() } label: { Text("Cancel").frame(maxWidth: .infinity).frame(minHeight: 44) }
-                .buttonStyle(.bordered).controlSize(.large).padding(.top, 8)
+                .buttonStyle(.bordered).controlSize(.large).padding(.bottom, 24)
         }
-        .padding(24)
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black.opacity(0.85))
+        .background(.black.opacity(0.96))
         .contentShape(Rectangle()).onTapGesture {}   // taps here don't lock a star behind the card
         .onReceive(tracker.$calibrationAim) { a in
-            // A light tick at each third of the hold, so you know it's counting without looking.
+            // A tick at each third of the hold, so you know it's counting without looking.
             let n = Int(((a?.progress ?? 0) * 3).rounded(.down))
             if n > ticks { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
             ticks = n
         }
         .onDisappear {
             if tracker.calibrationNote?.hasPrefix("Calibrated") == true { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        }
+    }
+
+    /// "Holding on Saturn…" once in range, otherwise which way to move toward the nearest bright object.
+    private func guidance(_ aim: TargetTracker.CalibrationAim) -> String {
+        if let t = aim.target { return "Holding on \(t)…" }
+        guard let n = aim.beacons.min(by: { separation(aim, $0) < separation(aim, $1) }) else { return "No bright objects above the horizon" }
+        let turn = SkyRadar.wrap180(n.az - aim.edgeAz), raise = n.alt - aim.edgeAlt
+        var steps: [String] = []
+        if abs(raise) >= 2 { steps.append(String(format: "%@ %.0f°", raise > 0 ? "raise" : "lower", abs(raise))) }
+        if abs(turn) >= 2 { steps.append(String(format: "turn %@ %.0f°", turn > 0 ? "right" : "left", abs(turn))) }
+        return "Nearest: \(n.name) · " + (steps.isEmpty ? "almost there" : steps.joined(separator: ", "))
+    }
+
+    private func separation(_ aim: TargetTracker.CalibrationAim, _ b: TargetTracker.SkyBeacon) -> Double {
+        let r = Double.pi / 180
+        let c = sin(aim.edgeAlt * r) * sin(b.alt * r) + cos(aim.edgeAlt * r) * cos(b.alt * r) * cos((b.az - aim.edgeAz) * r)
+        return acos(max(-1, min(1, c)))
+    }
+}
+
+/// The sky from above, turned so the direction the top edge faces is up: the rim is the horizon, the centre is
+/// straight overhead. Bright objects are labelled dots; the green ring is where the top edge points.
+struct SkyRadar: View {
+    let aim: TargetTracker.CalibrationAim
+
+    static func wrap180(_ d: Double) -> Double { var x = d.truncatingRemainder(dividingBy: 360); if x > 180 { x -= 360 } else if x <= -180 { x += 360 }; return x }
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let c = CGPoint(x: sz.width / 2, y: sz.height / 2), R = min(sz.width, sz.height) / 2 - 18
+            func point(alt: Double, az: Double) -> CGPoint {
+                let r = R * (90 - max(alt, 0)) / 90, a = Self.wrap180(az - aim.edgeAz) * .pi / 180
+                return CGPoint(x: c.x + r * sin(a), y: c.y - r * cos(a))
+            }
+            let ring = { (r: Double) in Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
+            ctx.fill(ring(R), with: .color(Color(red: 0.05, green: 0.08, blue: 0.18)))
+            ctx.stroke(ring(R), with: .color(.white.opacity(0.5)), lineWidth: 1.5)
+            for alt in [30.0, 60.0] { ctx.stroke(ring(R * (90 - alt) / 90), with: .color(.white.opacity(0.15)), lineWidth: 1) }
+            for (label, az) in [("N", 0.0), ("E", 90.0), ("S", 180.0), ("W", 270.0)] {
+                ctx.draw(Text(label).font(.caption.weight(.bold)).foregroundColor(.white.opacity(0.7)), at: point(alt: -12, az: az))
+            }
+            // Beacons come brightest first, so a fainter object's label gives way when it would overlap.
+            var taken: [CGRect] = []
+            for b in aim.beacons {
+                let p = point(alt: b.alt, az: b.az), r = min(max(5 - b.mag, 2.5), 7)
+                let color = SolarSystem.Body(rawValue: b.name)?.color ?? Color(red: 1, green: 0.95, blue: 0.75)
+                ctx.fill(ring(r).offsetBy(dx: p.x - c.x, dy: p.y - c.y), with: .color(color))
+                let w = 6.5 * Double(b.name.count)   // labels that would run off the right edge go on the left
+                let label = CGRect(x: p.x + r + 3 + w > sz.width ? p.x - r - 3 - w : p.x + r + 3, y: p.y - 7, width: w, height: 14)
+                guard b.name == aim.target || !taken.contains(where: { $0.intersects(label) }) else { continue }
+                taken.append(label)
+                ctx.draw(Text(b.name).font(.caption2.weight(b.name == aim.target ? .bold : .regular))
+                            .foregroundColor(b.name == aim.target ? .green : color), at: CGPoint(x: label.minX, y: p.y), anchor: .leading)
+            }
+            // Where the top edge points, with the snap radius around it.
+            let e = point(alt: aim.edgeAlt, az: aim.edgeAz), sr = R * Calibration.searchRadius / 90
+            ctx.stroke(ring(sr).offsetBy(dx: e.x - c.x, dy: e.y - c.y), with: .color(.green), lineWidth: 2)
+            ctx.fill(ring(3).offsetBy(dx: e.x - c.x, dy: e.y - c.y), with: .color(.green))
+            if aim.edgeAlt < 0 {
+                ctx.draw(Text("edge below horizon").font(.caption2).foregroundColor(.green), at: CGPoint(x: c.x, y: c.y - R - 8))
+            }
         }
     }
 }

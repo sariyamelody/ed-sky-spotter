@@ -119,6 +119,12 @@ import Foundation
         eq(t.headingCorrection, 0)
         feed(edgeOnCapella, 1.0)
         eq(t.calibrationAim?.target, "Capella")
+        // The guide shows where the edge points and where Capella is: same altitude (tilt is trusted), azimuth
+        // 2° apart (the compass error being measured).
+        let aim = try unwrap(t.calibrationAim), beacon = try unwrap(aim.beacons.first { $0.name == "Capella" })
+        eq(aim.edgeAlt, h.alt, accuracy: 0.01); eq(beacon.alt, h.alt, accuracy: 0.05)
+        eq((aim.edgeAz - beacon.az + 540).truncatingRemainder(dividingBy: 360) - 180, 2, accuracy: 0.05)
+        isTrue(aim.beacons.allSatisfy { $0.alt > 5 }); isTrue(aim.beacons.first!.mag <= aim.beacons.last!.mag)
         isTrue((t.calibrationAim?.progress ?? 0) > 0.5, "progress \(t.calibrationAim?.progress ?? -1)")
         feed(edgeOnCapella, 1.0)
         isNil(t.calibrationAim)
