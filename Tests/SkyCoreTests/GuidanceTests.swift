@@ -1,0 +1,172 @@
+import Testing
+import Foundation
+@testable import SkyCore
+
+@Suite struct GuidanceTests {
+    static let catalog = try! StarCatalog.loadBundled()
+    static let sirius = catalog.stars.first { $0.proper == "Sirius" }!
+    static let lat = 34.05, lon = -118.25
+
+    @Test func edPositionRoundTripsToTheSkyDirection() {
+        for s in Self.catalog.stars.prefix(200) {
+            guard let p = s.edPosition, let d = EDCoordinates.direction(to: p) else { continue }
+            eq(d.angle(to: s.direction), 0, accuracy: 0.01)
+        }
+        isNil(EDCoordinates.direction(to: EDPosition(x: 0, y: 0, z: 0)))
+    }
+
+    @Test func guideStateSaysWhichWayToTurn() {
+        let (rot, when) = EDSMAndTrackerTests.aim(at: Self.sirius, lat: Self.lat, lon: Self.lon)
+        let target = GuideTarget(name: "Sirius", position: Self.sirius.edPosition!)!
+        func state(_ r: [Double]) -> GuideState {
+            GuideState(target: target, camera: Pointing.cameraVector(of: target.direction, rotation: r, latitude: Self.lat, longitude: Self.lon, date: when))
+        }
+        let on = state(rot)
+        eq(on.separation, 0, accuracy: 0.05); isTrue(on.isOnTarget(within: 3)); notNil(on.offset)
+
+        // Aim well above the star: the target must be straight down on screen.
+        let h = Pointing.boresightAltAz(rotation: rot)
+        let below = state(TestSupport.rotation(alt: min(h.alt + 20, 89), az: h.az))
+        isTrue(abs(abs(below.bearing) - 180) < 5, "bearing \(below.bearing)")
+        isTrue(below.separation > 15)
+
+        // Looking the other way entirely: behind the camera, no on-screen offset, but still a bearing.
+        let behind = state(TestSupport.rotation(alt: 20, az: h.az + 180))
+        isTrue(behind.separation > 90); isNil(behind.offset)
+    }
+
+    @Test @MainActor func guidingUsesTheOfflineMapWithoutNetwork() async {
+        let calls = EDSMAndTrackerTests.Counter()
+        let ref = EDSystemRef(name: "Sirius", id: 1, x: 6.25, y: -1.28125, z: -5.75)
+        let t = TargetTracker(catalog: Self.catalog, map: EDSystemMap(generated: "t", systems: ["1": ref]),
+                              client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: "[]", calls: calls), limiter: nil), store: MemoryDetailsStore())
+        let (rot, when) = EDSMAndTrackerTests.aim(at: Self.sirius, lat: Self.lat, lon: Self.lon)
+        t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
+        await t.startGuiding(toSystem: "  sirius ")
+        eq(t.guideStatus, .active); eq(calls.n, 0)
+        eq(t.guide!.separation, 0, accuracy: 1)   // EDSM coords are rounded to 1/32 ly: ~0.3° at Sirius
+        t.stopGuiding()
+        eq(t.guideStatus, .idle); isNil(t.guide)
+    }
+
+    @Test @MainActor func guidingFallsBackToOneEDSMRequestAndReportsUnknownNames() async {
+        let calls = EDSMAndTrackerTests.Counter()
+        let hit = #"[{"name":"Colonia","coords":{"x":-9530.5,"y":-910.28,"z":19808.1}}]"#
+        let t = TargetTracker(catalog: Self.catalog, map: .empty,
+                              client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: hit, calls: calls), limiter: nil), store: MemoryDetailsStore())
+        await t.startGuiding(toSystem: "Colonia")
+        eq(t.guideStatus, .active); eq(calls.n, 1); eq(t.guideTarget?.name, "Colonia")
+        let none = TargetTracker(catalog: Self.catalog, map: .empty,
+                                 client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: "[]"), limiter: nil), store: MemoryDetailsStore())
+        await none.startGuiding(toSystem: "Nowhere Special")
+        guard case .failed = none.guideStatus else { return fail("expected failure, got \(none.guideStatus)") }
+        isNil(none.guideTarget)
+    }
+
+    @Test @MainActor func requestingDetailsLocksTheTarget() {
+        let t = TargetTracker(catalog: Self.catalog, map: .empty, client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: "[]"), limiter: nil), store: MemoryDetailsStore())
+        let (rot, when) = EDSMAndTrackerTests.aim(at: Self.sirius, lat: Self.lat, lon: Self.lon)
+        t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
+        isTrue(!t.isLocked)
+        t.requestDetails()
+        isTrue(t.isLocked)
+        t.update(rotation: TestSupport.rotation(alt: 80, az: 10), latitude: Self.lat, longitude: Self.lon, date: when)
+        eq(t.selected?.proper, "Sirius")
+    }
+
+    @Test @MainActor func skyOverlayIsOffByDefaultAndPutsAimedStarAtCentre() {
+        let ref = EDSystemRef(name: "Sirius", id: 1, x: 6.25, y: -1.28125, z: -5.75)
+        let t = TargetTracker(catalog: Self.catalog, map: EDSystemMap(generated: "t", systems: [String(Self.sirius.id): ref]),
+                              client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: "[]"), limiter: nil), store: MemoryDetailsStore())
+        let (rot, when) = EDSMAndTrackerTests.aim(at: Self.sirius, lat: Self.lat, lon: Self.lon)
+        t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
+        isTrue(t.sky.isEmpty)
+        t.showSky = true
+        t.update(rotation: rot, latitude: Self.lat, longitude: Self.lon, date: when)
+        isTrue(t.sky.count > 20, "only \(t.sky.count) stars")
+        let s = t.sky.first { $0.star.id == Self.sirius.id }!
+        eq(s.x, 0, accuracy: 0.01); eq(s.y, 0, accuracy: 0.01); isTrue(s.hasSystem)
+        isTrue(t.sky.contains { !$0.hasSystem })
+        t.showSky = false
+        isTrue(t.sky.isEmpty)
+    }
+}
+
+@Suite struct MapStatsTests {
+    @Test func statsMatchTheBundledMapAndReportIsReadable() throws {
+        let catalog = try StarCatalog.loadBundled(), map = EDSystemMap.loadBundled()
+        let s = MapStats(catalog: catalog, map: map)
+        eq(s.total, catalog.stars.count); eq(s.matched, map.systems.count)
+        eq(s.unmatched.count, s.total - s.matched)
+        for rows in [s.byMagnitude, s.byDistance, s.byNameKind] { eq(rows.reduce(0) { $0 + $1.total }, s.total) }
+        let r = s.report(mapGenerated: map.generated, inView: (10, 7))
+        isTrue(r.contains("UNMATCHED"), r); isTrue(r.contains("3 unmatched (30.0%)"), r)
+    }
+}
+
+@Suite struct MatchingTests {
+    static let catalog = try! StarCatalog.loadBundled()
+    func star(_ n: String) -> Star { Self.catalog.stars.first { $0.displayName == n || $0.proper == n }! }
+    func hit(_ name: String, _ id: Int, _ off: Double?, angle: Double? = nil, dr: Double? = nil, at p: EDPosition = EDPosition(x: 0, y: 0, z: 0)) -> EDSystemMap.DumpHit {
+        .init(name: name, id: id, id64: nil, x: p.x, y: p.y, z: p.z, offset: off, angle: angle ?? (off == nil ? nil : 0.01), dr: dr ?? (off == nil ? nil : 0))
+    }
+
+    @Test func candidateNamesIncludeEDStyleFlamsteedBayerAndSpellings() {
+        let zeta = Self.catalog.stars.first { $0.bayer == "Zet" && $0.constellation == "Per" }!
+        isTrue(SystemNames.candidates(for: zeta).contains("44 Zeta Persei"))
+        let omega = Self.catalog.stars.first { $0.bayer == "Ome-2" && $0.constellation == "Sco" }!
+        isTrue(SystemNames.candidates(for: omega).contains("10 Omega-2 Scorpii"), "\(SystemNames.candidates(for: omega))")
+        let cra = Self.catalog.stars.first { $0.bayer == "Mu" && $0.constellation == "CrA" }!
+        isTrue(SystemNames.candidates(for: cra).contains("Mu Coronae Austrinae"))
+    }
+
+    @Test func numberedNamesThatDisagreeWithTheStarAreRejected() {
+        let s = Self.catalog.stars.first { $0.hip != nil && $0.hd != nil }!
+        isTrue(EDSystemMap.contradicts(edName: "HIP \(s.hip! + 1)", star: s))
+        isTrue(!EDSystemMap.contradicts(edName: "HIP \(s.hip!)", star: s))
+        isTrue(EDSystemMap.contradicts(edName: "HD \(s.hd! + 7)", star: s))
+        isTrue(!EDSystemMap.contradicts(edName: "Achenar", star: s))
+        isTrue(!EDSystemMap.contradicts(edName: "HIP 12345 A", star: s))     // not a plain number: leave to the other checks
+    }
+
+    @Test func positionMatchIsDirectionFirstAndNeedsToBeClearlyTheNearest() {
+        // Right direction, ED distance 28 ly shorter than HYG's (like Sargas): still accepted.
+        eq(EDSystemMap.acceptNearest([hit("Sargas", 1, 5.6, angle: 0.0, dr: -28)], distanceLy: 300)?.name, "Sargas")
+        isNil(EDSystemMap.acceptNearest([hit("A", 1, 2, angle: 0.3, dr: 0)], distanceLy: 300))                       // wrong direction
+        isNil(EDSystemMap.acceptNearest([hit("A", 1, 20, angle: 0.0, dr: 120)], distanceLy: 300))                    // distance not even close
+        isNil(EDSystemMap.acceptNearest([hit("A", 1, 60, angle: 0.0, dr: 200)], distanceLy: 1500))                   // gap over the 150 ly cap
+        isNil(EDSystemMap.acceptNearest([hit("A", 1, 0.2), hit("B", 2, 0.5)], distanceLy: 139))                      // runner-up too close
+        eq(EDSystemMap.acceptNearest([hit("A", 1, 0.2), hit("B", 2, 5)], distanceLy: 139)?.name, "A")
+        isNil(EDSystemMap.acceptNearest([hit("A", 1, 0.1)], distanceLy: nil))                                        // no distance, no position test
+    }
+
+    @Test func assemblePrefersNameMatchesAndNeverSharesASystem() {
+        let a = Self.catalog.stars[0], b = Self.catalog.stars[1], c = Self.catalog.stars[2]
+        let perStar: [(Star, [String])] = [(a, ["Aname"]), (b, ["Bname"]), (c, ["Cname"])]
+        let pos = { (s: Star) in s.edPosition ?? EDPosition(x: 0, y: 0, z: 0) }
+        var m: [Int: EDSystemMap.StarDumpMatches] = [:]
+        m[a.id] = .init(id: a.id, nameHits: [hit("Aname", 10, nil, at: pos(a))], near: [])
+        // b and c both want system 10 by position; a already owns it by name, so neither may take it.
+        m[b.id] = .init(id: b.id, nameHits: [], near: [hit("Aname", 10, 0.05)])
+        m[c.id] = .init(id: c.id, nameHits: [], near: [hit("Other", 11, 0.05)])
+        let map = EDSystemMap.assemble(perStar: perStar, matches: m, generated: "t")
+        eq(map.system(for: a)?.name, "Aname"); isNil(map.system(for: a)?.via)
+        isNil(map.system(for: b))
+        // c needs a known distance to be position-matched; only assert the rule when the catalog has one.
+        if c.distanceLy != nil, EDSystemMap.acceptNearest(m[c.id]!.near, distanceLy: c.distanceLy) != nil {
+            isTrue(["position", "direction"].contains(map.system(for: c)?.via ?? ""))
+        }
+    }
+
+    @Test func galacticMatrixReproducesEDToWithinItsRounding() throws {
+        let map = EDSystemMap.loadBundled()
+        var errs: [Double] = []
+        for s in Self.catalog.stars {
+            guard let r = map.system(for: s), r.via == nil, let p = s.edPosition, p.distanceFromSol > 20 else { continue }
+            errs.append(p.distance(to: r.position))
+        }
+        errs.sort()
+        isTrue(errs.count > 3000, "\(errs.count)")
+        isTrue(errs[errs.count / 2] < 0.06, "median \(errs[errs.count / 2]) ly")
+    }
+}

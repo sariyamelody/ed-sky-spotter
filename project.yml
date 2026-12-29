@@ -1,0 +1,33 @@
+# Generate the Xcode project with:  brew install xcodegen && xcodegen
+name: EDSkySpotter
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  SkyCore:
+    path: .
+targets:
+  EDSkySpotter:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: SkyCore
+        product: SkyCore
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.edskyspotter   # change me, then pick your team under Signing
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: ED Sky Spotter
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiredDeviceCapabilities: [gyroscope, magnetometer, still-camera]
+        NSCameraUsageDescription: The camera shows the sky behind the targeting reticle.
+        NSLocationWhenInUseUsageDescription: Your position is needed to turn where the phone points into sky coordinates (true north and sidereal time).
+        NSMotionUsageDescription: Motion sensors tell the app where the phone is pointing.

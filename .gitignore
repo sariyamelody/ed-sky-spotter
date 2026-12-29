@@ -1,0 +1,37 @@
+# macOS
+.DS_Store
+
+# Xcode user state and build output
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+*.xcarchive
+*.ipa
+*.dSYM
+*.dSYM.zip
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved.orig
+
+# Signing material and secrets
+*.p12
+*.p8
+*.cer
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+AuthKey_*.p8
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Amp scratch
+/.amp/in/

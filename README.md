@@ -1,0 +1,43 @@
+# ED Sky Spotter
+
+Point your iPhone at the night sky, put a star in the reticle, and get its **Elite: Dangerous** system — Inara link,
+permit status, primary star/scoopability, allegiance/economy/population, stations — in about a second.
+
+## Build
+Needs Xcode (the full app, not just Command Line Tools — select it with
+`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`)  and a physical iPhone (the simulator has no camera or gyro).
+
+    brew install xcodegen
+    xcodegen                    # creates EDSkySpotter.xcodeproj from project.yml
+    open EDSkySpotter.xcodeproj # set your Team + bundle id under Signing, run on device
+
+Core logic is a plain Swift package (`SkyCore`); run `swift test` on any Mac (19 tests).
+
+## How it works
+1. CoreMotion (`xTrueNorthZVertical`) gives the camera direction; CoreLocation + clock give sidereal time → RA/Dec,
+   precessed back to J2000.
+2. Nearest bright star within 3° from a bundled HYG catalog (8,920 stars, mag ≤ 6.5; `scripts/build_catalog.py`).
+3. EDSM lookup: one batched request for candidate names (proper, Bayer, Flamsteed, Gliese, HIP/HD/HR). A name
+   hit is only accepted if EDSM's coordinates match the real star's position (ED axes: x=−Y_gal, y=Z_gal, z=X_gal).
+4. Inara link: `https://inara.cz/elite/starsystem/?search=<name>` (goes straight to the system page).
+
+Tap the sky to **freeze** the target so you can lower the phone and read/tap through. Chips list other stars in the
+reticle. The scope button shows alt/az/RA/Dec — Polaris should read altitude ≈ your latitude, azimuth ≈ 0°.
+
+## Known limits
+- Not every real star exists in ED (many HIP-numbered ones don't); those show "no Elite system" with names tried.
+- EDSM's `sphere-systems` (position search) was returning 503 when built, so there is no coordinate-only fallback.
+- Planets, satellites and the Moon aren't in the catalog; proper motion is ignored.
+
+Data: HYG database (CC BY-SA 4.0), EDSM. Not affiliated with Frontier Developments or Inara.
+
+## How stars are matched to ED systems
+
+`ed_systems.json` is built from a full EDSM dump (`scripts/match_dump.py`, then `build-ed-map --merge`).
+
+- **Names first**: proper / Bayer / Flamsteed(+Bayer) / Gliese / HIP / HD / HR spellings, accepted only if the system sits where the star does.
+- **Then position**: ED's galaxy is real J2000 positions run through the *B1950* galactic matrix (≈0.70° off; `EDCoordinates`), with real distances and no proper motion. Stars ED names differently (Achernar → "Achenar", ζ Persei → "Atik") are paired by direction and distance:
+  - `via: "position"`: within 0.15 ly of the expected spot (as reliable as a name match).
+  - `via: "direction"`: same bearing but ED's distance differs (≤150 ly); the card warns in orange.
+- **Validation** (Dec 2026): 8,656 of 8,920 stars matched (97.0%). Hold-out on name-matched stars: position rule agrees 99.7%. Null-sky test (directions shifted 0.8°): 2 false positives of 1,474 (0.1%), both with gaps over 240 ly, which led to the 150 ly cap. Design reviewed by the Fable oracle (tiers, name-contradiction check, null test were its suggestions).
+- **Known gaps**: ~200 stars have no catalog distance; merged binaries may show "not in game"; Mizar/Alcor-style moved systems can't be recovered by position.
