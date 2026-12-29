@@ -327,6 +327,53 @@ public final class TargetTracker: ObservableObject {
         if let r = rawAttitude { update(rotation: r.rotation, latitude: r.lat, longitude: r.lon, date: r.date) }
     }
 
+    /// A frozen moment for snapshot calibration: the sensor attitude before any correction, and where the stars
+    /// should appear in the picture by that attitude.
+    public struct Snapshot {
+        public struct Mark {
+            public let name: String
+            public let mag: Double
+            public let isBody: Bool
+            /// Tangent-plane offset from the picture centre in focal lengths: +x right, +y up.
+            public let x: Double, y: Double
+        }
+        public let rotation: [Double]
+        public let latitude: Double, longitude: Double
+        public let date: Date
+        public let marks: [Mark]
+    }
+
+    /// Freeze the current sensor reading for snapshot calibration (take the camera frame at the same moment).
+    public func takeSnapshot(magnitudeLimit: Double = 4.5) -> Snapshot? {
+        guard let catalog, let r = rawAttitude else { return nil }
+        func offset(_ dir: Vec3) -> (x: Double, y: Double)? {
+            Pointing.tangentOffset(of: dir, rotation: r.rotation, latitude: r.lat, longitude: r.lon, date: r.date)
+                .flatMap { abs($0.x) < 1.5 && abs($0.y) < 1.5 ? $0 : nil }
+        }
+        let p = Pointing.j2000Direction(rotation: r.rotation, latitude: r.lat, longitude: r.lon, date: r.date)
+        var marks = catalog.stars(within: skyRadius, of: p.dir).filter { $0.mag <= magnitudeLimit }.compactMap { s in
+            offset(s.direction).map { Snapshot.Mark(name: s.displayName, mag: s.mag, isBody: false, x: $0.x, y: $0.y) }
+        }
+        for b in SolarSystem.Body.allCases where b != .sun {
+            if let o = offset(SolarSystem.direction(of: b, date: r.date, latitude: r.lat, longitude: r.lon)) {
+                marks.append(Snapshot.Mark(name: b.rawValue, mag: -3, isBody: true, x: o.x, y: o.y))
+            }
+        }
+        return Snapshot(rotation: r.rotation, latitude: r.lat, longitude: r.lon, date: r.date, marks: marks)
+    }
+
+    /// Save the compass correction a snapshot alignment shows. `center` is the point of the predicted star chart
+    /// (focal lengths, +x right, +y up) that the alignment carried onto the real picture's centre.
+    @discardableResult
+    public func calibrate(from snapshot: Snapshot, center: (x: Double, y: Double)) -> (compass: Double, tilt: Double) {
+        let e = Calibration.headingError(rotation: snapshot.rotation, centerOffset: center)
+        headingCorrection = e.compass
+        calibrationNote = String(format: "Calibrated from snapshot: compass was %.1f° %@ of true · tilt %.1f° %@", abs(e.compass),
+                                 e.compass >= 0 ? "east" : "west", abs(e.tilt), e.tilt >= 0 ? "high" : "low")
+        if let r = rawAttitude { update(rotation: r.rotation, latitude: r.lat, longitude: r.lon, date: r.date) }
+        return e
+    }
+
     /// Restore a saved correction (0 clears it).
     public func setHeadingCorrection(_ degrees: Double) {
         headingCorrection = degrees

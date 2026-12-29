@@ -1,5 +1,6 @@
 import SwiftUI
 @preconcurrency import AVFoundation
+import CoreImage
 
 @MainActor
 final class CameraModel: ObservableObject {
@@ -14,6 +15,8 @@ final class CameraModel: ObservableObject {
     @Published private(set) var exposureNote = ""
     private var device: AVCaptureDevice?
     private var configured = false
+    private let frames = FrameGrabber()
+    private let frameQueue = DispatchQueue(label: "camera.frames")
 
     func start() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -33,6 +36,11 @@ final class CameraModel: ObservableObject {
             session.beginConfiguration()
             session.sessionPreset = .high
             session.addInput(input)
+            // Frames for snapshot calibration; only the newest one is kept.
+            let out = AVCaptureVideoDataOutput()
+            out.alwaysDiscardsLateVideoFrames = true
+            out.setSampleBufferDelegate(frames, queue: frameQueue)
+            if session.canAddOutput(out) { session.addOutput(out) }
             session.commitConfiguration()
             fieldOfView = Double(dev.activeFormat.videoFieldOfView)
             device = dev
@@ -44,6 +52,16 @@ final class CameraModel: ObservableObject {
             if !s.isRunning { s.startRunning() }
             Task { @MainActor in self.applyExposure() }
         }
+    }
+
+    /// The newest camera frame, upright and brightened so faint stars show, or nil before the first frame arrives.
+    func snapshotImage() -> UIImage? {
+        guard let buffer = frames.latest() else { return nil }
+        var image = CIImage(cvPixelBuffer: buffer).oriented(.right)   // the sensor is landscape; the app is portrait
+        image = image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: 1.2])
+            .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 0.75])
+        guard let cg = CIContext().createCGImage(image, from: image.extent) else { return nil }
+        return UIImage(cgImage: cg)
     }
 
     /// The longest exposure and highest ISO the active camera format allows, for the session log.
@@ -98,4 +116,17 @@ struct CameraPreview: UIViewRepresentable {
         return v
     }
     func updateUIView(_ uiView: PreviewView, context: Context) {}
+}
+
+/// Keeps the newest frame from the video output. Called on the frame queue, read on the main thread.
+final class FrameGrabber: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer: CVPixelBuffer?
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let b = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        lock.lock(); buffer = b; lock.unlock()
+    }
+
+    func latest() -> CVPixelBuffer? { lock.lock(); defer { lock.unlock() }; return buffer }
 }

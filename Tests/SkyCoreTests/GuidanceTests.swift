@@ -159,6 +159,37 @@ import Foundation
         isTrue(abs(atan(off.x) * 180 / .pi) > 0.5, "uncorrected compass should push the star sideways")
     }
 
+    @Test @MainActor func aligningASnapshotOnItsStarsCalibratesTheCompass() throws {
+        let t = TargetTracker(catalog: Self.catalog, map: .empty, client: EDSMClient(fetch: EDSMAndTrackerTests.stub(batch: "[]"), limiter: nil), store: MemoryDetailsStore())
+        func star(_ n: String) -> Star { Self.catalog.stars.first { $0.proper == n }! }
+        // A compass reading 5° east of true; the camera really points 10° to the right of Castor and 4° below it.
+        func sensed(_ m: [Double]) -> [Double] { Calibration.multiply(m, Calibration.heading(-5)) }
+        let castor = star("Castor"), pollux = star("Pollux")
+        let (aimed, when) = EDSMAndTrackerTests.aim(at: castor, lat: Self.lat, lon: Self.lon)
+        let h = Pointing.boresightAltAz(rotation: aimed)
+        let truth = Pointing.rotation(alt: h.alt - 4, az: h.az + 10)
+        t.update(rotation: sensed(truth), latitude: Self.lat, longitude: Self.lon, date: when)
+        let snap = try unwrap(t.takeSnapshot())
+        func predicted(_ s: Star) throws -> (x: Double, y: Double) { let m = try unwrap(snap.marks.first { $0.name == s.displayName }); return (m.x, m.y) }
+        func seen(_ s: Star) throws -> (x: Double, y: Double) {
+            try unwrap(Pointing.tangentOffset(of: s.direction, rotation: truth, latitude: Self.lat, longitude: Self.lon, date: when))
+        }
+        // Slide and turn the predicted rings so Castor and Pollux sit on the real stars, as a hand would:
+        // seen = R(turn) · predicted + shift, so the picture's centre was predicted at −R(−turn) · shift.
+        let (pc, pp, sc, sp) = (try predicted(castor), try predicted(pollux), try seen(castor), try seen(pollux))
+        let turn = atan2(sp.y - sc.y, sp.x - sc.x) - atan2(pp.y - pc.y, pp.x - pc.x)
+        let mid = ((pc.x + pp.x) / 2, (pc.y + pp.y) / 2), seenMid = ((sc.x + sp.x) / 2, (sc.y + sp.y) / 2)
+        let shift = (seenMid.0 - (mid.0 * cos(turn) - mid.1 * sin(turn)), seenMid.1 - (mid.0 * sin(turn) + mid.1 * cos(turn)))
+        isTrue(hypot(shift.0, shift.1) > 0.05, "the rings start visibly off")
+        let center = (-(shift.0 * cos(-turn) - shift.1 * sin(-turn)), -(shift.0 * sin(-turn) + shift.1 * cos(-turn)))
+        let e = t.calibrate(from: snap, center: center)
+        eq(e.compass, 5, accuracy: 0.15); eq(e.tilt, 0, accuracy: 0.15)
+        eq(t.headingCorrection, e.compass)
+        // The live overlay now puts Pollux where the camera really sees it.
+        let m = try unwrap(t.markers.first { $0.star.id == pollux.id } ?? t.sky.first { $0.star.id == pollux.id }.map { TargetTracker.Marker(star: $0.star, x: $0.x, y: $0.y, isSelected: false) })
+        eq(m.x, sp.x, accuracy: 0.004); eq(m.y, sp.y, accuracy: 0.004)
+    }
+
     @Test @MainActor func skyOverlayShowsNakedEyeStarsByDefaultWithAimedStarAtCentre() {
         let ref = EDSystemRef(name: "Sirius", id: 1, x: 6.25, y: -1.28125, z: -5.75)
         let t = TargetTracker(catalog: Self.catalog, map: EDSystemMap(generated: "t", systems: [String(Self.sirius.id): ref]),
