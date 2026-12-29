@@ -103,7 +103,11 @@ import Foundation
         func sensed(_ m: [Double]) -> [Double] { Calibration.multiply(m, Calibration.heading(-2)) }
 
         let capella = star("Capella")
-        let (_, when) = EDSMAndTrackerTests.aim(at: capella, lat: Self.lat, lon: Self.lon)
+        // An hour when Capella is low enough to calibrate on, and one when it's too high.
+        let base = Date(timeIntervalSince1970: 1_796_000_000)
+        let hours = (0..<24).map { base.addingTimeInterval(Double($0) * 3600) }
+        let when = try unwrap(hours.first { (20...40).contains(altAz(capella, $0).alt) })
+        let high = try unwrap(hours.first { altAz(capella, $0).alt > 60 })
         let h = altAz(capella, when)
         // Top edge on Capella means the camera looks 90° below it.
         let edgeOnCapella = sensed(Pointing.rotation(alt: h.alt - 90, az: h.az))
@@ -129,6 +133,19 @@ import Foundation
         feed(edgeOnCapella, 1.0)
         isNil(t.calibrationAim)
         eq(t.headingCorrection, 2, accuracy: 0.01)
+        let calibrated = t.headingCorrection
+
+        // A sighting 3° above the star is a miss: nothing is saved and calibration carries on.
+        t.startCalibration()
+        feed(sensed(Pointing.rotation(alt: h.alt + 3 - 90, az: h.az)), 2.0)
+        eq(t.headingCorrection, calibrated); notNil(t.calibrationAim)
+        isTrue(t.calibrationNote?.hasPrefix("Not saved") == true, t.calibrationNote ?? "no note")
+        // High up, a small sideways miss becomes a big azimuth error, so a star 60°+ up is never a target.
+        clock = high
+        let hh = altAz(capella, high)
+        feed(sensed(Pointing.rotation(alt: hh.alt - 90, az: hh.az)), 2.0)
+        isTrue(t.calibrationAim?.target != "Capella"); eq(t.headingCorrection, calibrated)
+        t.cancelCalibration()
 
         // The camera, aimed at a star elsewhere in the sky at another time, now lands on it.
         let betelgeuse = star("Betelgeuse")

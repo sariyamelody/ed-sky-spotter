@@ -296,7 +296,8 @@ public final class TargetTracker: ObservableObject {
             let h = Astro.equatorialToHorizontal(ra: eq.ra, dec: eq.dec, lat: latitude, lst: lstNow)
             return h.alt > 5 ? SkyBeacon(name: o.name, mag: o.mag, alt: h.alt, az: h.az) : nil
         }.sorted { $0.mag < $1.mag }
-        let target = objects.filter { $0.direction.angle(to: edgeDir) < Calibration.searchRadius && beacons.map(\.name).contains($0.name) }
+        let eligible = Set(beacons.filter { $0.alt <= Calibration.maxTargetAltitude }.map(\.name))
+        let target = objects.filter { $0.direction.angle(to: edgeDir) < Calibration.searchRadius && eligible.contains($0.name) }
             .min { $0.direction.angle(to: edgeDir) < $1.direction.angle(to: edgeDir) }
         guard held >= calibrationHold, let target else {
             calibrationAim = CalibrationAim(target: target?.name, progress: target == nil ? 0 : min(held / calibrationHold, 0.99),
@@ -311,11 +312,18 @@ public final class TargetTracker: ObservableObject {
         let truth = Astro.equatorialToHorizontal(ra: eq.ra, dec: eq.dec, lat: latitude, lst: Astro.lst(date: date, longitude: longitude))
         var d = (measured.az - truth.az).truncatingRemainder(dividingBy: 360)
         if d > 180 { d -= 360 } else if d < -180 { d += 360 }
-        headingCorrection = d
-        calibrationAim = nil; calibrationSamples = []
         let tilt = measured.alt - truth.alt
-        calibrationNote = String(format: "Calibrated on %@: compass was %.1f° %@ of true · tilt %.1f° %@", target.name, abs(d), d >= 0 ? "east" : "west",
-                                 abs(tilt), abs(tilt) < 1 ? "(good)" : "(sighting or tilt off; try again)")
+        calibrationSamples = []
+        guard abs(tilt) <= Calibration.maxTiltMiss else {
+            // Keep calibrating so you can simply try again.
+            calibrationNote = String(format: "Not saved: the edge was %.1f° %@ %@, so the sighting missed. Hold it again.",
+                                     abs(tilt), tilt > 0 ? "above" : "below", target.name)
+            calibrationAim = CalibrationAim(target: target.name, progress: 0, edgeAlt: edgeNow.alt, edgeAz: edgeNow.az, beacons: beacons)
+            return
+        }
+        headingCorrection = d
+        calibrationAim = nil
+        calibrationNote = String(format: "Calibrated on %@: compass was %.1f° %@ of true · tilt within %.1f°", target.name, abs(d), d >= 0 ? "east" : "west", abs(tilt))
         if let r = rawAttitude { update(rotation: r.rotation, latitude: r.lat, longitude: r.lon, date: r.date) }
     }
 
