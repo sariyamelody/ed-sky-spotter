@@ -20,7 +20,7 @@
 		1D2114A14BA5DC1E0E68436D /* SimulatedSky.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedSky.swift; sourceTree = "<group>"; };
 		3DB7D0407FBB8F2EC9022049 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		5D2A03A74942E9A802E2DCDA /* SkyPointer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyPointer.swift; sourceTree = "<group>"; };
-		649BA78261B4664FF585EB7F /* EDSkySpotter.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EDSkySpotter.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		649BA78261B4664FF585EB7F /* EDSkySpotter.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EDSkySpotter.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		79583C7AE935DB6CF3FE1296 /* CameraPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreview.swift; sourceTree = "<group>"; };
 		8B1488F6AA0771FDFB41CBB6 /* TargetPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetPanel.swift; sourceTree = "<group>"; };
 		8CE3E50F0A3EA32477B64289 /* ed-sky-spotter */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "ed-sky-spotter"; path = .; sourceTree = SOURCE_ROOT; };
@@ -109,6 +109,11 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					DE7B3B99C00767DFA96C1B8B = {
+						DevelopmentTeam = V87HV3S9C4;
+					};
+				};
 			};
 			buildConfigurationList = 7F52377A74140B69BF1D4F76 /* Build configuration list for PBXProject "EDSkySpotter" */;
 			developmentRegion = en;
